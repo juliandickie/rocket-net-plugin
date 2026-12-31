@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^mcp__plugin_rocket-net_rocket-net__(?!get_|post_v1_sites_id_cache_purge|post_v1_password_strength$|post_v1_users_password_strength$|post_v1_users_generate_password$)",
+        "matcher": "^mcp__plugin_rocket-net_rocket-net__(?!get_|post_v1_sites_id_cache_purge(_everything)?$|post_v1_password_strength$|post_v1_users_password_strength$|post_v1_users_generate_password$)",
         "hooks": [
           {
             "type": "command",

@@ -35,7 +35,7 @@ class HookTest(unittest.TestCase):
         # Names as the server gives them: some are shortened, and some are not in the public API map.
         for tool in ("post_v1_billing_invoices_invoice_id_74851e71", "delete_v1_billing_pay_meths_pay_meth_id",
                      "post_v1_domains_register", "post_v1_domains_domain_id_renew", "post_v1_domains_transfer",
-                     "delete_v1_domains_domain_id_dns_reco_5d560345", "post_v1_users_password_strength_reset", "future_v1_tool"):
+                     "delete_v1_domains_domain_id_dns_reco_5d560345", "post_v1_users_password_strength_reset", "post_v1_sites_id_cache_purge_rules", "future_v1_tool"):
             self.assertTrue(self.asks(tool), tool)
 
     def test_the_answer_is_a_question(self):
