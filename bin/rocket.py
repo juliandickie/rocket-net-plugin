@@ -762,7 +762,7 @@ def _loses_data(words):
     if args[:2] == ["db", "query"]:
         # A second statement can follow a harmless SELECT. The mysql client also has commands of its own, which start
         # with a backslash or are a word, mostly at the start of a line: end the statement, change the ;, run a file or a program.
-        if re.search(r";|\\|\bdelimiter\s|^\s*(source|system)\b", " ".join(words).rstrip("; '"), re.I | re.M) or any(re.match(r"--(execute|init-command)", w) for w in words):
+        if re.search(r";|\\|delimiter\s|^\s*(source|system)\b", " ".join(words).rstrip("; '"), re.I | re.M) or any(re.match(r"--(execute|init-command)", w) for w in words):
             return True
         return " ".join(args[2:]).lstrip("( ").split()[:1] not in (["select"], ["show"], ["desc"], ["describe"], ["explain"])
     return args[:2] == ["db", "import"] or bool({"delete", "reset", "drop", "clean", "empty", "uninstall"} & set(args[1:3]))

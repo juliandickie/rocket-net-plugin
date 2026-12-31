@@ -75,7 +75,7 @@ class WpCli(Base):
                         ['db "reset"'], ["--skip-plugins", "--user=Jane Doe", "db", "reset"], ["wp db reset"], ["wp", "db", "query", "DROP TABLE x"],
                         ["db", "query", "select 1 \\G drop table x"], ["db", "query", "select 1 \\d | drop table x"],
                         ["db", "query", "select 1\n delimiter |\n drop table x|"],
-                        ["db", "query", "select 1 delimiter |\n drop table x|"], ["db", "query", "select 1\nsystem rm x"], ["db", "query", "SELECT 1", "--init-command=DROP TABLE x"],
+                        ["db", "query", "select 1 delimiter |\n drop table x|"], ["db", "query", "select 1 as xdelimiter |\n drop table x|"], ["db", "query", "select 1\nsystem rm x"], ["db", "query", "SELECT 1", "--init-command=DROP TABLE x"],
                         ["db", "query", '"DROP TABLE x"'], ["db", "query", "delete from x"],
                         ["db", "query", "SELECT 1; DROP TABLE x"], ['db query "SELECT 1; DROP TABLE x"'],
                         ["db", "query", "SELECT 1", "--execute=DROP TABLE x"],
