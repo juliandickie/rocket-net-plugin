@@ -91,6 +91,8 @@ Update the config file above with the new password and delete `~/.config/rocket-
 | Long-running task you must wait on | the CLI with `--wait` |
 | Large list or report (keep it out of context) | the CLI with `--json` to a file |
 
+Both ask before they change something. The CLI refuses a destructive command without `--yes`. For the MCP server, a hook in this plugin makes Claude Code ask you before every tool that changes something, also in auto mode and when you allowed the tool earlier. Reads, cache purges and the password helpers do not ask. A run that nobody watches (`claude -p`) refuses these tools, so use the CLI there. For WP-CLI, the MCP tool asks every time, and the CLI asks only when the command can change or lose something.
+
 ## CLI usage
 
 Run it as `bin/rocket <command>` (or `"${CLAUDE_PLUGIN_ROOT}/bin/rocket"` inside the plugin). `bin/rocket` is a sh launcher. It runs `bin/rocket.py` with the first working Python 3 it finds, `py -3`, then `python3`, then `python`, so the same command works on macOS, Linux and Windows Git Bash. PowerShell cannot run it, so in PowerShell run `py -3 bin/rocket.py <command>`.
@@ -153,6 +155,7 @@ Then `/reload-plugins` to hot-reload after changes. Validate with `claude plugin
 ```
 .claude-plugin/plugin.json   manifest (defaultEnabled false)
 .mcp.json                    bundled Rocket.net remote MCP
+hooks/hooks.json             asks before an MCP tool changes something
 bin/rocket                   sh launcher, runs rocket.py with a working Python 3
 bin/rocket.py                the CLI engine
 bin/rocket_endpoints.json    generated operationId map
