@@ -202,6 +202,20 @@ class RightAccount(Base):
             self.rocket.call_api({"api_token": "mine", "base_url": "https://api.rocket.net"}, "GET", "https://api.rocket.net/v1/sites")
         self.assertEqual({token for _, token in seen}, {"mine"})
 
+    def test_the_environment_counts_only_when_no_config_is_named(self):
+        for named, who in (([], "env@x.com"), (["--config", self.config], "a@x.com")):
+            logins = []
+
+            def fake(method, url, token=None, body=None, timeout=30):
+                if url.endswith("/v1/login"):
+                    logins.append(body["username"])
+                return {"token": "t"}
+            env = {"ROCKETNET_USERNAME": "env@x.com", "ROCKETNET_PASSWORD": "e"}
+            with mock.patch.object(self.rocket, "DEFAULT_CONFIG", self.config), mock.patch.object(self.rocket, "http_request", fake), \
+                 mock.patch.dict(os.environ, env), redirect_stdout(io.StringIO()):
+                self.rocket.main(["sites", "list", *named])
+            self.assertEqual(logins, [who])
+
     def test_every_call_goes_to_the_configured_address(self):
         with mock.patch.dict(os.environ, {"ROCKET_BASE_URL": "https://mock.test"}):
             sent = self.run_cli("sites", "list")[3]
