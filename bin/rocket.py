@@ -16,14 +16,17 @@ USER_AGENT = os.environ.get("ROCKET_USER_AGENT", "rocket-net-cli/0.1.2")
 
 def load_config(path=DEFAULT_CONFIG):
     cfg = {}
+    named = path != DEFAULT_CONFIG
     if os.path.exists(path):
         with open(path) as f:
             cfg = json.load(f)
-    cfg["base_url"] = os.environ.get("ROCKET_BASE_URL", cfg.get("base_url", DEFAULT_BASE))
-    if os.environ.get("ROCKETNET_USERNAME"):
-        cfg["username"] = os.environ["ROCKETNET_USERNAME"]
-    if os.environ.get("ROCKETNET_PASSWORD"):
-        cfg["password"] = os.environ["ROCKETNET_PASSWORD"]
+    elif named:
+        sys.exit(f"rocket: there is no config file at {path}")
+    cfg["base_url"] = (os.environ.get("ROCKET_BASE_URL") or cfg.get("base_url") or DEFAULT_BASE).rstrip("/")
+    if not named:  # --config names an account, so the environment must not put another in its place
+        for key, name in (("username", "ROCKETNET_USERNAME"), ("password", "ROCKETNET_PASSWORD"), ("api_token", "ROCKET_API_TOKEN")):
+            if os.environ.get(name):
+                cfg[key] = os.environ[name]
     return cfg
 
 # --- Errors ---
@@ -104,8 +107,6 @@ def _write_cache(path, token, owner):
 
 def get_token(cfg, cache_path=None, force=False):
     cache_path = cache_path or TOKEN_CACHE  # read at call time, so a test cannot reach the real file
-    if os.environ.get("ROCKET_API_TOKEN"):
-        return os.environ["ROCKET_API_TOKEN"]
     if cfg.get("api_token"):
         return cfg["api_token"]
     # The cache is one file for every config, so it says whose token it holds. Without
@@ -511,11 +512,20 @@ def _parse_params(pairs):
     return out
 
 def _load_data(data):
-    if not data: return None
-    if data.startswith("@"):
-        with open(data[1:]) as fh:
-            return json.load(fh)
-    return json.loads(data)
+    if data is None: return None
+    if not data.strip():  # an unset shell variable would send the change with no body
+        sys.exit("rocket: --data is empty")
+    try:
+        return json.loads(_read_file(data[1:]) if data.startswith("@") else data)
+    except ValueError as ex:
+        sys.exit(f"rocket: --data is not valid JSON: {ex}")
+
+def _data_alone(args, *flags):
+    """The body from --data. A flag given beside it would be dropped without a word."""
+    given = ["--" + f.replace("_", "-") for f in flags if getattr(args, f) not in (None, False)]
+    if given:
+        sys.exit(f"rocket: use --data or {', '.join(given)}, not both")
+    return _load_data(args.data)
 
 def _read_file(path):
     try:
@@ -632,8 +642,9 @@ def cmd_sites_get(args, cfg, endpoints):
     return _run_op(OP_SITES_GET, {"id": args.site_id}, args, cfg, endpoints)
 
 def cmd_site_create(args, cfg, endpoints):
-    if getattr(args, "data", None):
-        body = _load_data(args.data)
+    if args.data is not None:
+        body = _data_alone(args, "name", "location", "restricted_location", "admin_username", "admin_email",
+                           "admin_password", "template_id", "install_plugins", "multisite")
     else:
         if not args.name:
             sys.exit("rocket: site create requires --name (or --data). The API also needs "
@@ -652,8 +663,8 @@ def cmd_site_create(args, cfg, endpoints):
 
 def cmd_site_clone(args, cfg, endpoints):
     # Clone is additive (creates a new site) and reversible, so it is not guarded.
-    if getattr(args, "data", None):
-        body = _load_data(args.data)
+    if args.data is not None:
+        body = _data_alone(args, "label", "location")
     else:
         body = {}
         if args.label:
@@ -686,6 +697,8 @@ def cmd_wpcli(args, cfg, endpoints):
     # command in one string, and goes as it is.
     whole = wp_args[:1] if wp_args and not wp_args[0].startswith("-") else []
     command = " ".join(whole + [_wp_quote(a) for a in wp_args[len(whole):]])
+    if not command.strip():
+        sys.exit("rocket: no WP-CLI command was given")
     if _destroys_data(command) and not args.dry_run:
         confirm_destructive({"destructive": True}, args.yes)
     result = _run_op(OP_WPCLI, {"id": args.site_id}, args, cfg, endpoints, body={"command": command})
@@ -699,7 +712,7 @@ def _wp_failed(result):
         response = json.loads(response)["data"]
     except (TypeError, ValueError, KeyError):
         pass
-    return bool(re.search(r"^(Error|(PHP )?Fatal error): ", str(response or ""), re.M))
+    return bool(re.search(r"^(Error|(PHP )?Fatal error): |There has been a critical error on this website", str(response or ""), re.M))
 
 def _wp_quote(arg):
     if not arg or re.search(r"'[^']*\s[^']*'", arg):
@@ -778,7 +791,7 @@ def cmd_mcp_headers(args, cfg, endpoints):
     CLI's cache and login so the MCP and CLI share one credential file. Refresh
     early (under 24h left) so a long session never straddles the 7-day expiry."""
     token = get_token(cfg)
-    if not os.environ.get("ROCKET_API_TOKEN") and jwt_exp(token) < time.time() + 24 * 3600:
+    if not cfg.get("api_token") and jwt_exp(token) < time.time() + 24 * 3600:
         token = get_token(cfg, force=True)
     return {"Authorization": f"Bearer {token}"}
 
@@ -857,10 +870,8 @@ def cmd_ssl_delete(a, c, e): return _run_op(OP_SSL_DELETE, {"id": a.site_id, "ce
 def cmd_settings_get(a, c, e): return _run_op(OP_SETTINGS_GET, {"id": a.site_id}, a, c, e)
 def cmd_settings_schema(a, c, e): return _run_op(OP_SETTINGS_SCHEMA, {"id": a.site_id}, a, c, e)
 def cmd_settings_update(a, c, e):
-    if getattr(a, "data", None):
-        if a.php_version:
-            sys.exit("rocket: use --data or --php-version, not both")
-        body = _load_data(a.data)
+    if a.data is not None:
+        body = _data_alone(a, "php_version")
     else:
         body = {}
         if a.php_version:

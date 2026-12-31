@@ -68,7 +68,9 @@ class TestAuth(unittest.TestCase):
 
     def test_get_token_uses_env_token_first(self):
         with mock.patch.dict(os.environ, {"ROCKET_API_TOKEN": "envtok"}):
-            self.assertEqual(self.rocket.get_token({}, cache_path="/nonexistent"), "envtok")
+            with mock.patch.object(self.rocket.os.path, "exists", return_value=False):
+                cfg = self.rocket.load_config()
+            self.assertEqual(self.rocket.get_token(cfg, cache_path="/nonexistent"), "envtok")
 
     def test_mcp_headers_returns_bearer_from_cached_token(self):
         with mock.patch.object(self.rocket, "get_token", return_value="eyJ.cached.tok") as gt, \

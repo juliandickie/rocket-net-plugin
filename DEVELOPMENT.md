@@ -55,7 +55,7 @@ These were discovered during a live smoke test on 2026-05-20-era WordPress 7.0 h
 
 ## Testing
 
-- Unit tests (offline, no network, no creds): `python3 -m unittest discover -s tests`. 57 tests covering config/auth/http/envelope/task-find/op-constants/subcommands/guards/create-and-wait/long-tail.
+- Unit tests (offline, no network, no creds): `python3 -m unittest discover -s tests`. 59 tests covering config/auth/http/envelope/task-find/op-constants/subcommands/guards/create-and-wait/long-tail.
 
 - Live smoke test (needs creds + a real site): `ROCKET_SMOKE_SITE=<id> ./scripts/test-smoke.sh`. Only ever run against a throwaway or staging site, never production.
 

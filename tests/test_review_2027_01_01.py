@@ -105,7 +105,8 @@ class WpCli(Base):
         self.assertEqual(self.wp("42", "--", "option", "get", "x", answer=fine)[0], 0)
         raw = ("call", self.rocket.OP_WPCLI, "--param", "id=42", "--data", '{"command": "option get x"}')
         self.assertEqual((self.run_cli(*raw, answer=answer)[0], self.run_cli(*raw, answer=fine)[0]), (1, 0))
-        for data, code in (("PHP Fatal error:  Uncaught Error", 1), ("Fatal error: x", 1), ("My post about Error: 404", 0)):
+        for data, code in (("PHP Fatal error:  Uncaught Error", 1), ("Fatal error: x", 1),
+                           ("There has been a critical error on this website.", 1), ("My post about Error: 404", 0)):
             said = {"success": True, "result": {"response": json.dumps({"status": 1, "data": data})}}
             self.assertEqual(self.wp("42", "--", "option", "get", "x", answer=said)[0], code, data)
 
@@ -114,6 +115,7 @@ class WpCli(Base):
             code, _, _, sent = self.wp("42", "--", flag, "option", "get", "x")
             self.assertIn("before the --", str(code), flag)
             self.assertEqual(sent, [])
+        self.assertIn("no WP-CLI command", str(self.wp("42", "--")[0]))
         self.assertEqual(self.wp("42", "--", "--user=Jane Doe", "option", "get", "x")[3][0][2]["command"],
                          '"--user=Jane Doe" option get x')
 
@@ -161,6 +163,20 @@ class RightAccount(Base):
             get(username="c@x.com", password="p"), get(username="c@x.com", password="p")
         self.assertEqual(len(logins), 5)  # a token about to run out is not used again
 
+    def test_a_named_config_is_not_overruled_by_the_environment(self):
+        env = {"ROCKET_API_TOKEN": "other", "ROCKETNET_USERNAME": "env@x.com", "ROCKETNET_PASSWORD": "e"}
+        with mock.patch.dict(os.environ, env):
+            cfg = self.rocket.load_config(self.config)
+            self.assertEqual((cfg["username"], cfg.get("api_token")), ("a@x.com", None))
+            with mock.patch.object(self.rocket, "DEFAULT_CONFIG", self.config):
+                cfg = self.rocket.load_config(self.config)
+            self.assertEqual((cfg["username"], cfg["api_token"]), ("env@x.com", "other"))
+        with self.assertRaisesRegex(SystemExit, "no config file at /nope.json"):
+            self.rocket.load_config("/nope.json")
+        with open(self.config, "w") as fh:
+            json.dump({"base_url": "https://api.rocket.net/"}, fh)
+        self.assertEqual(self.rocket.load_config(self.config)["base_url"], "https://api.rocket.net")
+
     def test_every_call_goes_to_the_configured_address(self):
         with mock.patch.dict(os.environ, {"ROCKET_BASE_URL": "https://mock.test"}):
             sent = self.run_cli("sites", "list")[3]
@@ -197,6 +213,19 @@ class Requests(Base):
         code, _, _, sent = self.run_cli("settings", "update", "42", "--php-version", "8.3", "--data", "{}")
         self.assertIn("not both", str(code))
         self.assertEqual(sent, [])
+        for argv in (("site", "create", "--name", "X", "--data", '{"name": "Y"}'), ("site", "clone", "42", "--label", "X", "--data", "{}")):
+            code, _, _, sent = self.run_cli(*argv)
+            self.assertIn("not both", str(code))
+            self.assertEqual(sent, [])
+        self.assertEqual(self.run_cli("site", "create", "--data", '{"name": "Y"}')[3][0][2], {"name": "Y"})
+
+    def test_data_that_is_empty_or_broken_is_refused_in_plain_words(self):
+        op = "app.controllers.wordpress_controller.sites_id_wpcli_post"
+        for data, why in (("", "is empty"), ("{bad", "not valid JSON"), ("@/nope.json", "cannot read")):
+            for argv in (("call", op, "--param", "id=42", "--data", data), ("settings", "update", "42", "--data", data)):
+                code, _, _, sent = self.run_cli(*argv)
+                self.assertIn(why, str(code))
+                self.assertEqual(sent, [])
 
     def test_paying_and_overwriting_need_yes(self):
         ops = self.rocket.load_endpoints()["operations"].values()
