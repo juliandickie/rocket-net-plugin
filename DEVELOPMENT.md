@@ -37,7 +37,7 @@ These were discovered during a live smoke test on 2026-05-20-era WordPress 7.0 h
 
 - Global flags go AFTER the subcommand (e.g. `rocket sites list --json`, `rocket site delete 99 --yes`). They are attached to each subcommand via an argparse parent parser. Putting a flag before the subcommand errors loudly (intentional, to avoid silently dropping it).
 
-- Destructive guard is genuine-destructive-only. `--yes` is required for delete, restore, publish-to-production, transfer, reset, deauthorize, cancel. Clone and cache purge are NOT guarded (additive/safe), so a confirmation always means something. The destructive flag is computed at build time in `scripts/build_endpoints.py` (DESTRUCTIVE_HINTS) and baked into `bin/rocket_endpoints.json`.
+- Destructive guard is genuine-destructive-only. `--yes` is required for delete, restore, publish-to-production, transfer, reset, deauthorize, cancel, payments and plan changes, passwords, overwriting or extracting files, the main domain, locking a site, and WP-CLI commands that lose data (`_destroys_data` in `bin/rocket.py`). Clone and cache purge are NOT guarded (additive/safe), so a confirmation always means something. The destructive flag is computed at build time in `scripts/build_endpoints.py` (DESTRUCTIVE_HINTS and DESTRUCTIVE_PATHS) and baked into `bin/rocket_endpoints.json`.
 
 - `main()` catches `RocketError` and prints a clean one-line message; do not let tracebacks reach the user.
 
@@ -55,7 +55,7 @@ These were discovered during a live smoke test on 2026-05-20-era WordPress 7.0 h
 
 ## Testing
 
-- Unit tests (offline, no network, no creds): `python3 -m unittest tests.test_rocket -v`. 36 tests covering config/auth/http/envelope/task-find/op-constants/subcommands/guards/create-and-wait/long-tail.
+- Unit tests (offline, no network, no creds): `python3 -m unittest discover -s tests`. 57 tests covering config/auth/http/envelope/task-find/op-constants/subcommands/guards/create-and-wait/long-tail.
 
 - Live smoke test (needs creds + a real site): `ROCKET_SMOKE_SITE=<id> ./scripts/test-smoke.sh`. Only ever run against a throwaway or staging site, never production.
 
@@ -81,7 +81,7 @@ Discovered while diagnosing production errors on a client site through the API w
 
 - The API maintains a command blocklist. `wp eval` (and by implication eval-file) returns 400 "sorry, the wp command is not available via API. If you need to use this command, you can SSH into your account and run WP CLI directly". Standard reads (plugin list, option get/pluck/patch, config list, theme list, db query) all pass.
 
-- Quote flattening (fixed 2027-01-01). The server splits the command on spaces and respects double quotes only. `cmd_wpcli` now puts double quotes around an argument that holds spaces. A value that you quoted by hand goes as it is, and any other argument with a double quote in it is refused. SQL quoted by hand still works: `wpcli <site_id> -- db query "\"SELECT ... WHERE x='y'\""`.
+- Quote flattening (fixed 2027-01-01). The server splits the command on spaces and respects double quotes only. `cmd_wpcli` now puts double quotes around an argument that holds spaces. A value that you quoted by hand goes as it is, and any other argument with a double quote in it is refused. So are an empty argument, which the server drops, and a value with a space inside single quotes, which it splits. SQL quoted by hand still works when no single-quoted value holds a space: `wpcli <site_id> -- db query "\"SELECT ... WHERE x='y'\""`.
 
 - Response pollution. The `data` payload inside result.response is a JSON-encoded string that PREPENDS any PHP notices emitted during WP boot (eg _load_textdomain_just_in_time notices) before the actual command output. Strip notice lines before parsing. result.response itself is a JSON string inside the JSON envelope - double decode.
 

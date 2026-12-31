@@ -71,16 +71,25 @@ class WpCli(Base):
     def test_commands_that_destroy_data_need_yes(self):
         for command in (["db", "reset"], ["db", "drop", "--yes"], ["site", "empty"], ["user", "delete", "3"],
                         ["search-replace", "a", "b"], ["--skip-plugins", "db", "clean"], ["db reset --yes"],
-                        ["plugin", "uninstall", "x"], ["db", "import", "x.sql"]):
+                        ["plugin", "uninstall", "x"], ["db", "import", "x.sql"],
+                        ['db "reset"'], ["--skip-plugins", "--user=Jane Doe", "db", "reset"], ["search-replace 'a' 'b --dry-run c'"],
+                        ["db", "query", '"DROP TABLE x"'], ["db", "query", "delete from x"],
+                        # a quoted flag value must not pass for the command, a SELECT or a dry run
+                        ["--user=a cache", "db", "reset"], ["db", "--x=a query select", "reset"],
+                        ["db", "query", "--x=a select", "DROP TABLE x"], ["search-replace", "a", "b --dry-run c"]):
             code, _, _, sent = self.wp("42", "--", *command)
             self.assertIn("--yes", str(code), command)
             self.assertEqual(sent, [], command)
             self.assertEqual(len(self.wp("42", "--yes", "--", *command)[3]), 1, command)
+        cli = ("call", "app.controllers.sites_controller.sites_id_cli_post", "--param", "id=42", "--data", '{"command": "db reset"}')
+        self.assertEqual(self.run_cli(*cli)[3], [])
         raw = ("call", self.rocket.OP_WPCLI, "--param", "id=42", "--data", '{"command": "db reset --yes"}')
         self.assertEqual(self.run_cli(*raw)[3], [])
         self.assertEqual(len(self.run_cli(*raw, "--yes")[3]), 1)
         for command in (["option", "get", "x"], ["search-replace", "a", "b", "--dry-run"], ["transient", "delete", "--all"],
-                        ["cache", "flush"], ["plugin", "list"], ["db", "query", '"SELECT 1"']):
+                        ["cache", "flush"], ["plugin", "list"], ["db", "query", '"SELECT 1"'], ["help", "post", "delete"],
+                        ["rocket", "clean", "--confirm"], ["search-replace", "a", "b", "--export=x.sql"],
+                        ["post", "update", "1", "--post_title=How to delete a db query"], ["db query 'show tables'"]):
             self.assertEqual(len(self.wp("42", "--", *command)[3]), 1, command)
 
     def test_a_wp_cli_error_is_a_failure(self):
@@ -90,6 +99,37 @@ class WpCli(Base):
         self.assertIn("The site is broken", out)
         fine = {"success": True, "result": {"response": json.dumps({"status": 1, "data": "3.23"})}}
         self.assertEqual(self.wp("42", "--", "option", "get", "x", answer=fine)[0], 0)
+        raw = ("call", self.rocket.OP_WPCLI, "--param", "id=42", "--data", '{"command": "option get x"}')
+        self.assertEqual((self.run_cli(*raw, answer=answer)[0], self.run_cli(*raw, answer=fine)[0]), (1, 0))
+        for data, code in (("PHP Fatal error:  Uncaught Error", 1), ("Fatal error: x", 1), ("My post about Error: 404", 0)):
+            said = {"success": True, "result": {"response": json.dumps({"status": 1, "data": data})}}
+            self.assertEqual(self.wp("42", "--", "option", "get", "x", answer=said)[0], code, data)
+
+    def test_no_rocket_flag_reaches_wp_cli_in_front(self):
+        for flag in ("--config=/tmp/x.json", "--json", "--yes", "--dry-run", "--dry", "--wait", "--timeout=60"):
+            code, _, _, sent = self.wp("42", "--", flag, "option", "get", "x")
+            self.assertIn("before the --", str(code), flag)
+            self.assertEqual(sent, [])
+        self.assertEqual(self.wp("42", "--", "--user=Jane Doe", "option", "get", "x")[3][0][2]["command"],
+                         '"--user=Jane Doe" option get x')
+
+
+class Unsure(Base):
+    def test_the_tests_never_touch_the_real_token(self):
+        with mock.patch.object(self.rocket, "http_request", return_value={"token": "t"}):
+            self.rocket.call_api({"username": "u", "password": "p", "base_url": "https://x"}, "GET", "https://x/y")
+        self.assertTrue(os.path.exists(self.rocket.TOKEN_CACHE))
+
+    def test_an_argument_that_the_server_would_lose_is_refused(self):
+        for args in (["search-replace", "foo", "", "wp_posts"], ["db", "query", "SELECT 1 WHERE a='b c'"]):
+            code, _, _, sent = self.wp("42", "--yes", "--", *args)
+            self.assertIn("over SSH", str(code))
+            self.assertEqual(sent, [])
+
+    def test_a_lost_connection_while_waiting_says_that_the_change_started(self):
+        with mock.patch.object(self.rocket, "wait_for_task", side_effect=self.rocket.RocketError("network error")):
+            code = self.run_cli("staging", "publish", "42", "--yes", "--wait", answer={"result": {"task_id": "7"}})[0]
+        self.assertIn("has started (task 7)", str(code))
 
 
 class RightAccount(Base):
@@ -106,7 +146,13 @@ class RightAccount(Base):
             self.assertEqual(get(username="b@x.com", password="p"), "for-b@x.com")
             self.assertEqual(get(username="b@x.com", password="p"), "for-b@x.com")
             self.assertEqual(get(api_token="mine"), "mine")
-        self.assertEqual(logins, ["a@x.com", "b@x.com"])
+            self.assertEqual(logins, ["a@x.com", "b@x.com"])
+            get(username="b@x.com", password="p", base_url="https://other.test")
+            self.assertEqual(len(logins), 3)
+        with mock.patch.object(self.rocket, "http_request", fake), \
+             mock.patch.object(self.rocket, "jwt_exp", return_value=time.time() + 30):
+            get(username="c@x.com", password="p"), get(username="c@x.com", password="p")
+        self.assertEqual(len(logins), 5)  # a token about to run out is not used again
 
     def test_every_call_goes_to_the_configured_address(self):
         with mock.patch.dict(os.environ, {"ROCKET_BASE_URL": "https://mock.test"}):
@@ -124,7 +170,7 @@ class RightAccount(Base):
 
 class Requests(Base):
     def test_a_blank_or_odd_id_never_reaches_another_address(self):
-        for bad in ("", " ", "..", "."):
+        for bad in ("", " ", "..", ".", " 42", "42\r"):
             code, _, _, sent = self.run_cli("site", "delete", bad, "--yes")
             self.assertIn("empty or invalid", str(code))
             self.assertEqual(sent, [])
@@ -135,7 +181,8 @@ class Requests(Base):
         code, _, _, sent = self.run_cli("call", op, "--param", "id=42", "--param", "stagng=true")
         self.assertIn("stagng", str(code))
         self.assertEqual(sent, [])
-        self.assertEqual(len(self.run_cli("call", op, "--param", "id=42", "--param", "staging=true")[3]), 1)
+        sent = self.run_cli("call", op, "--param", "id=42", "--param", "staging=true")[3]
+        self.assertTrue(sent[0][1].endswith("/sites/42/cache/purge_everything?staging=true"), sent[0][1])
         self.assertIn("name=value", str(self.run_cli("call", op, "--param", "id")[0]))
 
     def test_flags_are_not_dropped_when_data_is_given(self):
@@ -148,7 +195,8 @@ class Requests(Base):
         guarded = {(o["method"], o["path"]) for o in ops if o["destructive"]}
         for op in (("POST", "/v1/billing/invoices/{invoice_id}/credit_card_payment"), ("PUT", "/v1/account/hosting_plan"),
                    ("POST", "/v1/account/hosting_plan"), ("PUT", "/v1/sites/{id}/files"), ("POST", "/v1/sites/{id}/files/extract"),
-                   ("PUT", "/v1/sites/{id}/maindomain"), ("POST", "/v1/account/password")):
+                   ("PUT", "/v1/sites/{id}/maindomain"), ("POST", "/v1/account/password"),
+                   ("PATCH", "/v1/sites/users/{user_id}"), ("POST", "/v1/sites/{id}/lock")):
             self.assertIn(op, guarded)
 
     def test_an_answer_that_says_it_failed_is_a_failure(self):
@@ -158,16 +206,22 @@ class Requests(Base):
     def test_wait_says_when_there_was_nothing_to_wait_for(self):
         _, _, err, _ = self.run_cli("staging", "publish", "42", "--yes", "--wait", answer={"success": True, "result": {}})
         self.assertIn("did not wait", err)
+        raw = ("call", self.rocket.OP_STAGING_PUBLISH, "--param", "id=42", "--yes", "--wait")
+        self.assertIn("did not wait", self.run_cli(*raw, answer={"success": True, "result": {}})[2])
 
 
 class Network(Base):
     def test_a_lost_answer_is_an_error_and_a_change_is_uncertain(self):
-        for error in (TimeoutError("timed out"), urllib.error.URLError("reset")):
+        import http.client
+        for error in (http.client.IncompleteRead(b""), urllib.error.HTTPError("u", 524, "x", {}, None), TimeoutError("timed out"), urllib.error.URLError("reset")):
             with mock.patch.object(self.rocket, "_open", side_effect=error):
                 with self.assertRaisesRegex(self.rocket.RocketError, "may or may not have happened"):
                     self.rocket.http_request("DELETE", "https://api.rocket.net/v1/sites/1", token="t")
                 with self.assertRaises(self.rocket.RocketError) as stop:
                     self.rocket.http_request("GET", "https://api.rocket.net/v1/sites", token="t")
+                self.assertNotIn("may or may not", str(stop.exception))
+                with self.assertRaises(self.rocket.RocketError) as stop:  # a sign-in changes nothing
+                    self.rocket.http_request("POST", "https://api.rocket.net/v1/login", body={})
                 self.assertNotIn("may or may not", str(stop.exception))
 
     def test_the_token_never_travels_over_plain_http(self):

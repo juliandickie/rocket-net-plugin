@@ -43,7 +43,7 @@ Before running publish, present a scope review containing:
 Recommend taking a backup before publishing:
 
 ```
-"${CLAUDE_PLUGIN_ROOT}/bin/rocket" backup create <site_id> --wait
+"${CLAUDE_PLUGIN_ROOT}/bin/rocket" backup create <site_id> --label "<label>" --wait
 ```
 
 ## Publish staging to production

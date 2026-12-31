@@ -2252,7 +2252,7 @@
       "summary": "Create or update password for the site user."
     },
     "app.controllers.site_users_controller.sites_users_user_id_patch": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "PATCH",
       "path": "/v1/sites/users/{user_id}",
@@ -2379,7 +2379,7 @@
       "summary": "Unlock a site so that modifications can be made again"
     },
     "app.controllers.sites_controller.sites_id_lock_post": {
-      "destructive": false,
+      "destructive": true,
       "has_body": false,
       "method": "POST",
       "path": "/v1/sites/{id}/lock",

@@ -2,7 +2,7 @@
 
 A Claude Code plugin to manage Rocket.net WordPress hosting two ways - conversationally through Rocket.net's bundled MCP server, and deterministically through a zero-dependency Python CLI. Skills and commands add the workflow knowledge on top.
 
-Status - v0.1.2. Build complete and validated (36 unit tests, `claude plugin validate --strict`). Live-tested end to end against the real API - the full lifecycle (site create, clone, staging create and publish, WP-CLI, cache purge, backup create / restore / delete, site delete) is confirmed working, validated by spinning up a throwaway site, exercising every operation on it and its clone, then deleting both. The bundled MCP is live-verified through Claude Code's own client (headersHelper ran, Bearer accepted, tool calls returned real data). Version 0.1.2 makes the plugin start Python on Windows too, where `python3` is often missing or the Microsoft Store stub. That change is verified on macOS only so far, see the Windows launch section in DEVELOPMENT.md.
+Status - v0.1.2. Build complete and validated (57 unit tests, `claude plugin validate --strict`). Live-tested end to end against the real API - the full lifecycle (site create, clone, staging create and publish, WP-CLI, cache purge, backup create / restore / delete, site delete) is confirmed working, validated by spinning up a throwaway site, exercising every operation on it and its clone, then deleting both. The bundled MCP is live-verified through Claude Code's own client (headersHelper ran, Bearer accepted, tool calls returned real data). Version 0.1.2 makes the plugin start Python on Windows too, where `python3` is often missing or the Microsoft Store stub. That change is verified on macOS only so far, see the Windows launch section in DEVELOPMENT.md.
 
 Continuing development, or running on another machine? Read DEVELOPMENT.md first - it captures the live-API gotchas (Cloudflare user-agent, response envelope, task polling, which POST endpoints need bodies) and machine setup.
 
@@ -116,7 +116,7 @@ bin/rocket call <operationId> --param id=12345 --data '{...}' --wait
 
 ## Safety model
 
-Only genuinely destructive or irreversible operations require `--yes` - delete, restore, publish staging to production, transfer, reset, deauthorize, cancel. Additive and safe operations (clone, cache purge, create) run without a prompt, so a confirmation always means something. The workflow skills present a scope review before any destructive or batched action, and read current state before changing it.
+Only genuinely destructive or irreversible operations require `--yes` - delete, restore, publish staging to production, transfer, reset, deauthorize, cancel, payments and plan changes, passwords, overwriting or extracting files, the main domain, locking a site, and WP-CLI commands that lose data (`db reset`, `post delete`, a real `search-replace`, a `db query` that is not a read). Additive and safe operations (clone, cache purge, create) run without a prompt, so a confirmation always means something. The workflow skills present a scope review before any destructive or batched action, and read current state before changing it.
 
 ## Skills and commands
 
@@ -136,7 +136,7 @@ PyYAML is needed only for this build step. The shipped CLI never imports it.
 
 ## Testing
 
-- Unit tests (offline, no network) - `python3 -m unittest tests.test_rocket -v`.
+- Unit tests (offline, no network) - `python3 -m unittest discover -s tests`.
 
 - Live smoke test (against a throwaway or staging site only, never production) - set credentials in `~/.config/rocket-net/config.json`, then `ROCKET_SMOKE_SITE=<id> ./scripts/test-smoke.sh`.
 
