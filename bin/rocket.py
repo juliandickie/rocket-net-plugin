@@ -14,9 +14,10 @@ USER_AGENT = os.environ.get("ROCKET_USER_AGENT", "rocket-net-cli/0.1.2")
 
 # --- Config ---
 
-def load_config(path=DEFAULT_CONFIG):
+def load_config(path=None):
     cfg = {}
-    named = path != DEFAULT_CONFIG
+    named = path is not None
+    path = path or DEFAULT_CONFIG
     if os.path.exists(path):
         with open(path) as f:
             cfg = json.load(f)
@@ -65,7 +66,7 @@ def http_request(method, url, token=None, body=None, timeout=30):
             try:
                 return json.loads(raw)
             except json.JSONDecodeError:
-                raise RocketError(f"non-JSON response from {url}: {raw[:200].decode(errors='replace')}")
+                raise RocketError(f"non-JSON response from {url}: {raw[:200].decode(errors='replace')}{unsure}")
     except urllib.error.HTTPError as e:
         msg = ""
         try: msg = e.read().decode()
@@ -259,7 +260,7 @@ def _global_flags():
     # `rocket site delete 99 --yes`). They live on a parent parser attached to each
     # subcommand. Placing them before the subcommand is not supported and errors loudly.
     flagp = argparse.ArgumentParser(add_help=False)
-    flagp.add_argument("--config", default=DEFAULT_CONFIG)
+    flagp.add_argument("--config")
     flagp.add_argument("--json", action="store_true", help="raw JSON output")
     flagp.add_argument("--yes", action="store_true", help="confirm destructive ops")
     flagp.add_argument("--dry-run", action="store_true")
@@ -516,9 +517,12 @@ def _load_data(data):
     if not data.strip():  # an unset shell variable would send the change with no body
         sys.exit("rocket: --data is empty")
     try:
-        return json.loads(_read_file(data[1:]) if data.startswith("@") else data)
+        body = json.loads(_read_file(data[1:]) if data.startswith("@") else data)
     except ValueError as ex:
         sys.exit(f"rocket: --data is not valid JSON: {ex}")
+    if body is None:  # jq prints null for a missing value, and that too would send no body
+        sys.exit("rocket: --data is null")
+    return body
 
 def _data_alone(args, *flags):
     """The body from --data. A flag given beside it would be dropped without a word."""
@@ -547,10 +551,14 @@ def cmd_call(args, cfg, endpoints):
     if query:
         from urllib.parse import urlencode
         url = url + "?" + urlencode(query)
+    is_wp = args.op_id == OP_WPCLI
+    command = body.get("command") if is_wp and isinstance(body, dict) else ""
+    if not isinstance(command, str):
+        sys.exit("rocket: the command must be one text, not a list")
+    _refuse_lost_text(command)
     if args.dry_run:
         return build_dry_run(meta["method"], url, body)
-    is_wp = args.op_id == OP_WPCLI
-    loses = is_wp and isinstance(body, dict) and _destroys_data(str(body.get("command", "")))
+    loses = _destroys_data(command)
     confirm_destructive({"destructive": True} if loses else meta, args.yes)
     result = call_api(cfg, meta["method"], url, body=body, timeout=args.timeout)
     args.failed = is_wp and _wp_failed(result)
@@ -696,6 +704,7 @@ def cmd_wpcli(args, cfg, endpoints):
     # argument that holds spaces needs them back. A first word with spaces is a whole
     # command in one string, and goes as it is.
     whole = wp_args[:1] if wp_args and not wp_args[0].startswith("-") else []
+    _refuse_lost_text(*whole)
     command = " ".join(whole + [_wp_quote(a) for a in wp_args[len(whole):]])
     if not command.strip():
         sys.exit("rocket: no WP-CLI command was given")
@@ -712,13 +721,17 @@ def _wp_failed(result):
         response = json.loads(response)["data"]
     except (TypeError, ValueError, KeyError):
         pass
-    return bool(re.search(r"^(Error|(PHP )?Fatal error): |There has been a critical error on this website", str(response or ""), re.M))
+    return bool(re.search(r"^(Error|(PHP )?(Fatal|Parse) error): |^ERROR \d+ \(|There has been a critical error on this website", str(response or ""), re.M))
+
+def _refuse_lost_text(command=""):
+    # The server drops an empty argument, and splits a space inside single quotes.
+    if (re.search(r"""(^|\s)(""|'')(?=\s|$)""", command)
+            or any(re.search(r"\s", quoted) for quoted in re.findall(r"'([^']*)'", command))):
+        sys.exit(f"rocket: the server cannot take this, because it holds an empty argument or a space inside single quotes: {command}\n"
+                 "Use double quotes around the space, or run this one over SSH.")
 
 def _wp_quote(arg):
-    if not arg or re.search(r"'[^']*\s[^']*'", arg):
-        # It drops an empty argument, and splits a space inside single quotes.
-        sys.exit(f"rocket: the server cannot take this argument, because it is empty or has a space inside single quotes: {arg!r}\n"
-                 "Run this one over SSH.")
+    _refuse_lost_text(arg or '""')
     if '"' in arg:
         if re.fullmatch(r'[^\s"]*"[^"]*"', arg):  # "..." or --key="...", quoted by hand
             return arg
@@ -740,14 +753,17 @@ def _destroys_data(command):
 
 def _loses_data(words):
     args = [w.lower() for w in words if not w.startswith("-")]
+    if args[:1] == ["wp"]:
+        args = args[1:]
     if args[:1] in (["transient"], ["cache"], ["help"], ["rocket"]):
         return False
     if args[:1] == ["search-replace"]:
         return not any(w == "--dry-run" or w.split("=")[0] == "--export" for w in words)
     if args[:2] == ["db", "query"]:
-        if ";" in " ".join(words).rstrip("; '") or any(re.match(r"--(execute|init-command)", w) for w in words):
-            return True  # a second statement can follow a harmless SELECT
-        return " ".join(args[2:]).split()[:1] not in (["select"], ["show"], ["describe"], ["explain"])
+        # A second statement can follow a harmless SELECT. The mysql client also ends one at \g or \G, and runs \! and \. itself.
+        if re.search(r";|\\[gG!.]", " ".join(words).rstrip("; '")) or any(re.match(r"--(execute|init-command)", w) for w in words):
+            return True
+        return " ".join(args[2:]).lstrip("( ").split()[:1] not in (["select"], ["show"], ["desc"], ["describe"], ["explain"])
     return args[:2] == ["db", "import"] or bool({"delete", "reset", "drop", "clean", "empty", "uninstall"} & set(args[1:3]))
 
 def cmd_backup_list(args, cfg, endpoints):

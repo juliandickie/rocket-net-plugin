@@ -43,7 +43,7 @@ Then on confirmation:
 "${CLAUDE_PLUGIN_ROOT}/bin/rocket" wpcli <site_id> --yes -- search-replace 'http://old.com' 'https://new.com' --all-tables
 ```
 
-Rocket's own flags (`--yes`, `--dry-run`, `--json`, `--config`) go before the `--`. Everything after it goes to WP-CLI. Quote an argument with spaces once, as in any shell: `-- post update 12 --post_title='My new title'`. Write several options out in full, because zsh passes one variable that holds them all (`$OPTS`) as a single argument. Some values cannot go through the API: an empty one, one with a double quote inside it, and one with a space inside single quotes. The command refuses those, so run them over SSH.
+Rocket's own flags (`--yes`, `--dry-run`, `--json`, `--config`) go before the `--`. Everything after it goes to WP-CLI. Quote an argument with spaces once, as in any shell: `-- post update 12 --post_title='My new title'`. Write several options out in full, because zsh passes one variable that holds them all (`$OPTS`) as a single argument. Some values cannot go through the API: an empty one, one with a double quote inside it, and one with a space inside single quotes. The command refuses those, also when you give the whole command as one string. Use double quotes around the space there, or run it over SSH.
 
 ## Plugin and core updates
 
