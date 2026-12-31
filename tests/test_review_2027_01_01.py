@@ -190,8 +190,9 @@ class RightAccount(Base):
                 cfg = self.rocket.load_config()
             self.assertEqual((cfg["username"], cfg["api_token"]), ("env@x.com", "other"))
         for missing in ("/nope.json", "", self.dir):  # an unset shell variable names no account, so it must not pick the default one
-            with self.assertRaisesRegex(SystemExit, "no config file at " + missing):
+            with self.assertRaises(SystemExit) as stop:
                 self.rocket.load_config(missing)
+            self.assertIn("no config file at " + missing, str(stop.exception))
         with open(self.config, "w") as fh:
             json.dump({"base_url": "https://api.rocket.net/"}, fh)
         self.assertEqual(self.rocket.load_config(self.config)["base_url"], "https://api.rocket.net")
