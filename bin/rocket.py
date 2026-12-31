@@ -686,12 +686,13 @@ def cmd_wpcli(args, cfg, endpoints):
     return result
 
 def _wp_quote(arg):
-    if not re.search(r"\s", arg) or re.fullmatch(r'[^\s"]*"[^"]*"', arg):  # "..." or --key="...", quoted by hand
-        return arg
     if '"' in arg:
-        sys.exit(f"rocket: this argument has spaces and a double quote, and the server would split it: {arg}\n"
+        if re.fullmatch(r'[^\s"]*"[^"]*"', arg):  # "..." or --key="...", quoted by hand
+            return arg
+        # Even without a space, one stray quote would pair with the next argument's.
+        sys.exit(f"rocket: this argument has a double quote inside it, and the server would split it: {arg}\n"
                  "Leave the double quote out, or run it over SSH.")
-    return f'"{arg}"'
+    return f'"{arg}"' if re.search(r"\s", arg) else arg
 
 def _destroys_data(command):
     """WP-CLI commands that lose data for good. Not a full list of writes: see /rocket-wp."""

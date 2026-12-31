@@ -63,7 +63,7 @@ class WpCli(Base):
         self.assertEqual(command("db", "query", '"SELECT 1 FROM x"'), 'db query "SELECT 1 FROM x"')
         self.assertEqual(command("post", "update", "1", '--post_title="A b"'), 'post update 1 --post_title="A b"')
         # a stray double quote would let the server split the value into new arguments
-        for bad in ('--post_title=He said "hi" --post_status=draft', '"a" b "c"', '5" pipe'):
+        for bad in ('--post_title=He said "hi" --post_status=draft', '"a" b "c"', '5" pipe', '5"'):
             code, _, _, sent = self.wp("42", "--", "post", "update", "1", bad)
             self.assertIn("would split it", str(code))
             self.assertEqual(sent, [])
