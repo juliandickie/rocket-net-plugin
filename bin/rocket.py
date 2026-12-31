@@ -718,7 +718,7 @@ def _destroys_data(command):
     """WP-CLI commands that lose data for good. Not a full list of writes: see /rocket-wp."""
     # The server is known to honour double quotes and to split some single-quoted text, so
     # read the command both ways. It passes without --yes only when both readings are harmless.
-    readings = [[t.replace('"', "") for t in re.findall(r'(?:[^\s"]|"[^"]*"?)+', command)]]
+    readings = [[re.sub(r"[\"']", "", t) for t in re.findall(r'(?:[^\s"]|"[^"]*"?)+', command)]]
     try:
         readings.append(shlex.split(command))
     except ValueError:
@@ -734,7 +734,7 @@ def _loses_data(words):
     if args[:2] == ["db", "query"]:
         if ";" in " ".join(words).rstrip("; '") or any(re.match(r"--(execute|init-command)", w) for w in words):
             return True  # a second statement can follow a harmless SELECT
-        return " ".join(args[2:]).lstrip("'").split()[:1] not in (["select"], ["show"], ["describe"], ["explain"])
+        return " ".join(args[2:]).split()[:1] not in (["select"], ["show"], ["describe"], ["explain"])
     return args[:2] == ["db", "import"] or bool({"delete", "reset", "drop", "clean", "empty", "uninstall"} & set(args[1:3]))
 
 def cmd_backup_list(args, cfg, endpoints):

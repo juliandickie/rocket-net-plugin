@@ -78,7 +78,8 @@ class WpCli(Base):
                         ["db", "query", "SELECT 1", "--execute=DROP TABLE x"],
                         # a quoted flag value must not pass for the command, a SELECT or a dry run
                         ["--user=a cache", "db", "reset"], ["db", "--x=a query select", "reset"],
-                        ["db", "query", "--x=a select", "DROP TABLE x"], ["search-replace", "a", "b --dry-run c"]):
+                        ["db", "query", "--x=a select", "DROP TABLE x"], ["search-replace", "a", "b --dry-run c"],
+                        ["db 'reset x'"], ["post", "meta", "delete", "5", "k"]):
             code, _, _, sent = self.wp("42", "--", *command)
             self.assertIn("--yes", str(code), command)
             self.assertEqual(sent, [], command)
@@ -132,7 +133,10 @@ class Unsure(Base):
     def test_a_lost_connection_while_waiting_says_that_the_change_started(self):
         with mock.patch.object(self.rocket, "wait_for_task", side_effect=self.rocket.RocketError("network error")):
             code = self.run_cli("staging", "publish", "42", "--yes", "--wait", answer={"result": {"task_id": "7"}})[0]
+            raw = ("call", self.rocket.OP_STAGING_PUBLISH, "--param", "id=42", "--yes", "--wait")
+            again = self.run_cli(*raw, answer={"result": {"task_id": "7"}})[0]
         self.assertIn("has started (task 7)", str(code))
+        self.assertIn("has started (task 7)", str(again))
 
 
 class RightAccount(Base):
