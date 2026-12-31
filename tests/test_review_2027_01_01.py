@@ -61,6 +61,12 @@ class WpCli(Base):
         # a whole command as one string, and an argument quoted by hand, go as they are
         self.assertEqual(command("plugin get x --field=version"), "plugin get x --field=version")
         self.assertEqual(command("db", "query", '"SELECT 1 FROM x"'), 'db query "SELECT 1 FROM x"')
+        self.assertEqual(command("post", "update", "1", '--post_title="A b"'), 'post update 1 --post_title="A b"')
+        # a stray double quote would let the server split the value into new arguments
+        for bad in ('--post_title=He said "hi" --post_status=draft', '"a" b "c"', '5" pipe'):
+            code, _, _, sent = self.wp("42", "--", "post", "update", "1", bad)
+            self.assertIn("would split it", str(code))
+            self.assertEqual(sent, [])
 
     def test_commands_that_destroy_data_need_yes(self):
         for command in (["db", "reset"], ["db", "drop", "--yes"], ["site", "empty"], ["user", "delete", "3"],

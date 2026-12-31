@@ -671,9 +671,8 @@ def cmd_wpcli(args, cfg, endpoints):
         sys.exit(f"rocket: put {wp_args[0]} before the --, for example: rocket wpcli {args.site_id} {wp_args[0]} -- option get blogname")
     # The server splits the command on spaces and respects double quotes only, so an
     # argument that holds spaces needs them back. A first word with spaces is a whole
-    # command in one string, and one with double quotes was quoted by hand.
-    command = " ".join([a if i == 0 or '"' in a or not re.search(r"\s", a) else f'"{a}"'
-                        for i, a in enumerate(wp_args)])
+    # command in one string, and goes as it is.
+    command = " ".join(wp_args[:1] + [_wp_quote(a) for a in wp_args[1:]])
     if _destroys_data(command) and not args.dry_run:
         confirm_destructive({"destructive": True}, args.yes)
     result = _run_op(OP_WPCLI, {"id": args.site_id}, args, cfg, endpoints, body={"command": command})
@@ -685,6 +684,14 @@ def cmd_wpcli(args, cfg, endpoints):
         pass
     args.failed = bool(re.search(r"^Error: ", str(response or ""), re.M))
     return result
+
+def _wp_quote(arg):
+    if not re.search(r"\s", arg) or re.fullmatch(r'[^\s"]*"[^"]*"', arg):  # "..." or --key="...", quoted by hand
+        return arg
+    if '"' in arg:
+        sys.exit(f"rocket: this argument has spaces and a double quote, and the server would split it: {arg}\n"
+                 "Leave the double quote out, or run it over SSH.")
+    return f'"{arg}"'
 
 def _destroys_data(command):
     """WP-CLI commands that lose data for good. Not a full list of writes: see /rocket-wp."""
