@@ -81,7 +81,7 @@ Discovered while diagnosing production errors on a client site through the API w
 
 - The API maintains a command blocklist. `wp eval` (and by implication eval-file) returns 400 "sorry, the wp command is not available via API. If you need to use this command, you can SSH into your account and run WP CLI directly". Standard reads (plugin list, option get/pluck/patch, config list, theme list, db query) all pass.
 
-- Quote flattening. cmd_wpcli joins wp_args with spaces into one command string and the server re-splits it, so shell quoting from the local side is lost. To pass a quoted argument (eg SQL), embed literal double quotes that survive the local shell: `wpcli <site_id> -- db query "\"SELECT ... WHERE x='y'\""`. Without this, `db query` errors with "Too many positional arguments".
+- Quote flattening (fixed 2027-01-01). The server splits the command on spaces and respects double quotes only. `cmd_wpcli` now puts double quotes around an argument that holds spaces. An argument that already holds a double quote goes as it is, so SQL that you quoted by hand still works: `wpcli <site_id> -- db query "\"SELECT ... WHERE x='y'\""`.
 
 - Response pollution. The `data` payload inside result.response is a JSON-encoded string that PREPENDS any PHP notices emitted during WP boot (eg _load_textdomain_just_in_time notices) before the actual command output. Strip notice lines before parsing. result.response itself is a JSON string inside the JSON envelope - double decode.
 

@@ -40,8 +40,10 @@ Dry-run example for search-replace:
 Then on confirmation:
 
 ```
-"${CLAUDE_PLUGIN_ROOT}/bin/rocket" wpcli <site_id> -- search-replace 'http://old.com' 'https://new.com' --all-tables
+"${CLAUDE_PLUGIN_ROOT}/bin/rocket" wpcli <site_id> --yes -- search-replace 'http://old.com' 'https://new.com' --all-tables
 ```
+
+Rocket's own flags (`--yes`, `--dry-run`, `--json`, `--config`) go before the `--`. Everything after it goes to WP-CLI. Quote an argument with spaces once, as in any shell: `-- post update 12 --post_title='My new title'`.
 
 ## Plugin and core updates
 

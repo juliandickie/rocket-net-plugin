@@ -81,7 +81,7 @@
       "summary": "Update user account settings"
     },
     "app.controllers.account_controller.account_password_post": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "POST",
       "path": "/v1/account/password",
@@ -132,7 +132,7 @@
       "summary": "Get Current Hosting Plan"
     },
     "app.controllers.account_controller.post_hosting_plan": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "POST",
       "path": "/v1/account/hosting_plan",
@@ -152,7 +152,7 @@
       "summary": "Request that your Rocket.net account be cancelled"
     },
     "app.controllers.account_controller.put_hosting_plan": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "PUT",
       "path": "/v1/account/hosting_plan",
@@ -643,7 +643,7 @@
       "summary": "Update Billing Address"
     },
     "app.controllers.billing_controller.patch_billing_invoices_invoice_id_paypal_subscription": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "PATCH",
       "path": "/v1/billing/invoices/{invoice_id}/paypal_subscription",
@@ -681,7 +681,7 @@
       "summary": "Create Billing Address"
     },
     "app.controllers.billing_controller.post_billing_invoices_invoice_id_credit_card_payment": {
-      "destructive": false,
+      "destructive": true,
       "has_body": false,
       "method": "POST",
       "path": "/v1/billing/invoices/{invoice_id}/credit_card_payment",
@@ -695,7 +695,7 @@
       "summary": "Record a Credit Card Payment"
     },
     "app.controllers.billing_controller.post_billing_invoices_invoice_id_paypal_subscription": {
-      "destructive": false,
+      "destructive": true,
       "has_body": false,
       "method": "POST",
       "path": "/v1/billing/invoices/{invoice_id}/paypal_subscription",
@@ -1149,7 +1149,7 @@
       "summary": "Change existing prefix for domain"
     },
     "app.controllers.domains_controller.sites_id_maindomain_put": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "PUT",
       "path": "/v1/sites/{id}/maindomain",
@@ -1270,7 +1270,7 @@
       "summary": "Download contents of a given file."
     },
     "app.controllers.files_controller.sites_id_files_extract_post": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "POST",
       "path": "/v1/sites/{id}/files/extract",
@@ -1327,7 +1327,7 @@
       "summary": "Upload a file to the site installation."
     },
     "app.controllers.files_controller.sites_id_files_put": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "PUT",
       "path": "/v1/sites/{id}/files",
@@ -2238,7 +2238,7 @@
       "summary": "Reset password for the site user."
     },
     "app.controllers.site_users_controller.sites_users_user_id_password_post": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "POST",
       "path": "/v1/sites/users/{user_id}/password",
@@ -2808,7 +2808,7 @@
       "summary": "Get information about a specific user in your account."
     },
     "app.controllers.users_controller.users_user_id_password_post": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "POST",
       "path": "/v1/users/{user_id}/password",

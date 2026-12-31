@@ -11,6 +11,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC = os.path.join(ROOT, "reference", "rocket-openapi.yaml")
 OUT = os.path.join(ROOT, "bin", "rocket_endpoints.json")
 
+# Pay money, replace a file or a domain, or lock someone out, with a name that does not say so.
+DESTRUCTIVE_PATHS = {
+    ("post", "/v1/billing/invoices/{invoice_id}/credit_card_payment"),
+    ("post", "/v1/billing/invoices/{invoice_id}/paypal_subscription"),
+    ("patch", "/v1/billing/invoices/{invoice_id}/paypal_subscription"),
+    ("post", "/v1/account/hosting_plan"),
+    ("put", "/v1/account/hosting_plan"),
+    ("post", "/v1/account/password"),
+    ("post", "/v1/users/{user_id}/password"),
+    ("post", "/v1/sites/users/{user_id}/password"),
+    ("put", "/v1/sites/{id}/files"),
+    ("post", "/v1/sites/{id}/files/extract"),
+    ("put", "/v1/sites/{id}/maindomain"),
+}
 DESTRUCTIVE_HINTS = ("delete", "cancel", "restore", "publish", "reset", "transfer", "deauthorize")
 
 def main():
@@ -27,7 +41,7 @@ def main():
             params = [p.get("name") for p in op.get("parameters", []) if "name" in p]
             has_body = "requestBody" in op
             summary = op.get("summary", "")
-            destructive = method == "delete" or any(h in (opid + " " + summary).lower() for h in DESTRUCTIVE_HINTS)
+            destructive = method == "delete" or (method, path) in DESTRUCTIVE_PATHS or any(h in (opid + " " + summary).lower() for h in DESTRUCTIVE_HINTS)
             returns_task = any(k in (opid + " " + summary).lower() for k in ("create", "clone", "restore", "publish"))
             ops[opid] = {
                 "method": method.upper(),

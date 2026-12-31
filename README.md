@@ -101,7 +101,7 @@ Notes - `cache purge` clears the entire cache, `cache purge-files` purges specif
 
 Generic escape hatch (reaches all 198 operations) - `rocket call <operationId> --param key=value --data '{...}'`.
 
-Global flags go AFTER the subcommand - `--wait` (poll the resulting task to completion), `--yes` (confirm a destructive op), `--json` (raw JSON output), `--dry-run` (print the request, send nothing), `--timeout <s>`, `--config <path>`.
+Global flags go AFTER the subcommand - `--wait` (poll the resulting task to completion), `--yes` (confirm a destructive op), `--json` (raw JSON output), `--dry-run` (print the request, send nothing), `--timeout <s>`, `--config <path>`. For `wpcli`, put them before the `--`.
 
 Examples.
 
