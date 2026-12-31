@@ -18,7 +18,7 @@ def load_config(path=None):
     cfg = {}
     named = path is not None
     path = path if named else DEFAULT_CONFIG
-    if os.path.isfile(path):
+    if os.path.exists(path) and not os.path.isdir(path):
         with open(path) as f:
             cfg = json.load(f)
     elif named:
