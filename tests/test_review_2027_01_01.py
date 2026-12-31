@@ -162,6 +162,7 @@ class RightAccount(Base):
             sent = self.run_cli("sites", "list")[3]
         self.assertEqual(sent[0][1], "https://mock.test/v1/sites")
 
+    @unittest.skipIf(os.name == "nt", "Windows has no Unix file modes")
     def test_the_token_file_is_private_from_the_start(self):
         seen = []
         real = os.replace
