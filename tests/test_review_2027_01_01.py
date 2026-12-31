@@ -93,6 +93,8 @@ class WpCli(Base):
         raw = ("call", self.rocket.OP_WPCLI, "--param", "id=42", "--data", '{"command": "db reset --yes"}')
         self.assertEqual(self.run_cli(*raw)[3], [])
         self.assertEqual(len(self.run_cli(*raw, "--yes")[3]), 1)
+        text = ("call", self.rocket.OP_WPCLI, "--param", "id=42", "--yes", "--data", '"db reset"')
+        self.assertIn("one text", str(self.run_cli(*text)[0]))
         for command in (["option", "get", "x"], ["search-replace", "a", "b", "--dry-run"], ["transient", "delete", "--all"],
                         ["cache", "flush"], ["plugin", "list"], ["db", "query", '"SELECT 1;"'], ["help", "post", "delete"],
                         ["rocket", "clean", "--confirm"], ["search-replace", "a", "b", "--export=x.sql"],
@@ -137,12 +139,12 @@ class Unsure(Base):
     def test_an_argument_that_the_server_would_lose_is_refused(self):
         for args in (["search-replace", "foo", "", "wp_posts"], ["db", "query", "SELECT 1 WHERE a='b c'"],
                      ["search-replace", "foo", '""', "wp_posts"], ["search-replace", "foo", "''", "wp_posts"],
-                     ['search-replace foo "" wp_posts'], ["post update 12 --post_title='My new title'"],
+                     ['search-replace foo "" wp_posts'], ['search-replace foo "" "wp_posts"'], ['search-replace "a b" "" "wp_posts"'], ["post update 12 --post_title='My new title'"],
                      ["search-replace 'a' 'b --dry-run c'"], ["db query 'show tables'"]):
             code, _, _, sent = self.wp("42", "--yes", "--", *args)
             self.assertIn("over SSH", str(code), args)
             self.assertEqual(sent, [], args)
-        for command, why in (("post update 12 --post_title='My new title'", "over SSH"), (["db", "reset"], "one text")):
+        for command, why in (("post update 12 --post_title='My new title'", "over SSH"), (["db", "reset"], "one text"), (None, "one text")):
             code, _, _, sent = self.run_cli("call", self.rocket.OP_WPCLI, "--param", "id=42", "--yes", "--data", json.dumps({"command": command}))
             self.assertIn(why, str(code))
             self.assertEqual(sent, [])
@@ -187,7 +189,7 @@ class RightAccount(Base):
                 self.assertEqual(self.rocket.load_config(self.config)["username"], "a@x.com")  # the default, named
                 cfg = self.rocket.load_config()
             self.assertEqual((cfg["username"], cfg["api_token"]), ("env@x.com", "other"))
-        for missing in ("/nope.json", ""):  # an unset shell variable names no account, so it must not pick the default one
+        for missing in ("/nope.json", "", self.dir):  # an unset shell variable names no account, so it must not pick the default one
             with self.assertRaisesRegex(SystemExit, "no config file at " + missing):
                 self.rocket.load_config(missing)
         with open(self.config, "w") as fh:

@@ -18,7 +18,7 @@ def load_config(path=None):
     cfg = {}
     named = path is not None
     path = path if named else DEFAULT_CONFIG
-    if os.path.exists(path):
+    if os.path.isfile(path):
         with open(path) as f:
             cfg = json.load(f)
     elif named:
@@ -552,9 +552,9 @@ def cmd_call(args, cfg, endpoints):
         from urllib.parse import urlencode
         url = url + "?" + urlencode(query)
     is_wp = args.op_id == OP_WPCLI
-    command = body.get("command") if is_wp and isinstance(body, dict) else ""
+    command = (body.get("command") if isinstance(body, dict) else None) if is_wp else ""
     if not isinstance(command, str):
-        sys.exit("rocket: the command must be one text, not a list")
+        sys.exit("""rocket: this needs the command as one text, for example --data '{"command": "option get blogname"}'""")
     _refuse_lost_text(command)
     if args.dry_run:
         return build_dry_run(meta["method"], url, body)
@@ -725,7 +725,7 @@ def _wp_failed(result):
 
 def _refuse_lost_text(command=""):
     # The server drops an empty argument, and splits a space inside single quotes.
-    outside = re.sub(r'"[^"]+"', "x", command)  # '' inside double quotes is part of a value, as in WHERE a = ''
+    outside = re.sub(r'"([^"]*)"', lambda m: "x" if m[1] else '""', command)  # '' inside double quotes is part of a value, as in WHERE a = ''
     if (re.search(r"""(^|\s)(""|'')(?=\s|$)""", outside)
             or any(re.search(r"\s", quoted) for quoted in re.findall(r"'([^']*)'", command))):
         sys.exit(f"rocket: the server cannot take this, because it holds an empty argument or a space inside single quotes: {command}\n"
