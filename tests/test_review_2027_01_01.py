@@ -74,7 +74,8 @@ class WpCli(Base):
                         ["plugin", "uninstall", "x"], ["db", "import", "x.sql"],
                         ['db "reset"'], ["--skip-plugins", "--user=Jane Doe", "db", "reset"], ["wp db reset"], ["wp", "db", "query", "DROP TABLE x"],
                         ["db", "query", "select 1 \\G drop table x"], ["db", "query", "select 1 \\d | drop table x"],
-                        ["db", "query", "select 1\n delimiter |\n drop table x|"], ["db", "query", "SELECT 1", "--init-command=DROP TABLE x"],
+                        ["db", "query", "select 1\n delimiter |\n drop table x|"],
+                        ["db", "query", "select 1 delimiter |\n drop table x|"], ["db", "query", "select 1\nsystem rm x"], ["db", "query", "SELECT 1", "--init-command=DROP TABLE x"],
                         ["db", "query", '"DROP TABLE x"'], ["db", "query", "delete from x"],
                         ["db", "query", "SELECT 1; DROP TABLE x"], ['db query "SELECT 1; DROP TABLE x"'],
                         ["db", "query", "SELECT 1", "--execute=DROP TABLE x"],
@@ -96,7 +97,7 @@ class WpCli(Base):
                         ["cache", "flush"], ["plugin", "list"], ["db", "query", '"SELECT 1;"'], ["help", "post", "delete"],
                         ["rocket", "clean", "--confirm"], ["search-replace", "a", "b", "--export=x.sql"],
                         ["post", "update", "1", "--post_title=How to delete a db query"], ["db", "query", "show tables"],
-                        ["db", "query", "DESC x"], ["db", "query", "describe x"], ["db", "query", "(SELECT 1)"],
+                        ["db", "query", "DESC x"], ["db", "query", "SELECT source FROM x"], ["db", "query", "describe x"], ["db", "query", "(SELECT 1)"],
                         ["db", "query", "SELECT a FROM b WHERE c='x' AND d IN ('y', 'z')"],
                         ["db", "query", "\"SELECT a FROM b WHERE c='x' AND d='y'\""]):
             self.assertEqual(len(self.wp("42", "--", *command)[3]), 1, command)
