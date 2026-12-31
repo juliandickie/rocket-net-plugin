@@ -97,6 +97,7 @@ class WpCli(Base):
                         ["cache", "flush"], ["plugin", "list"], ["db", "query", '"SELECT 1;"'], ["help", "post", "delete"],
                         ["rocket", "clean", "--confirm"], ["search-replace", "a", "b", "--export=x.sql"],
                         ["post", "update", "1", "--post_title=How to delete a db query"], ["db", "query", "show tables"],
+                        ["db", "query", "SELECT * FROM x WHERE a = '' AND b = ''"], ["db query \"SELECT 1 FROM x WHERE a = '' \""],
                         ["db", "query", "DESC x"], ["db", "query", "SELECT source FROM x"], ["db", "query", "describe x"], ["db", "query", "(SELECT 1)"],
                         ["db", "query", "SELECT a FROM b WHERE c='x' AND d IN ('y', 'z')"],
                         ["db", "query", "\"SELECT a FROM b WHERE c='x' AND d='y'\""]):
@@ -186,8 +187,9 @@ class RightAccount(Base):
                 self.assertEqual(self.rocket.load_config(self.config)["username"], "a@x.com")  # the default, named
                 cfg = self.rocket.load_config()
             self.assertEqual((cfg["username"], cfg["api_token"]), ("env@x.com", "other"))
-        with self.assertRaisesRegex(SystemExit, "no config file at /nope.json"):
-            self.rocket.load_config("/nope.json")
+        for missing in ("/nope.json", ""):  # an unset shell variable names no account, so it must not pick the default one
+            with self.assertRaisesRegex(SystemExit, "no config file at " + missing):
+                self.rocket.load_config(missing)
         with open(self.config, "w") as fh:
             json.dump({"base_url": "https://api.rocket.net/"}, fh)
         self.assertEqual(self.rocket.load_config(self.config)["base_url"], "https://api.rocket.net")

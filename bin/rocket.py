@@ -17,7 +17,7 @@ USER_AGENT = os.environ.get("ROCKET_USER_AGENT", "rocket-net-cli/0.1.2")
 def load_config(path=None):
     cfg = {}
     named = path is not None
-    path = path or DEFAULT_CONFIG
+    path = path if named else DEFAULT_CONFIG
     if os.path.exists(path):
         with open(path) as f:
             cfg = json.load(f)
@@ -725,13 +725,14 @@ def _wp_failed(result):
 
 def _refuse_lost_text(command=""):
     # The server drops an empty argument, and splits a space inside single quotes.
-    if (re.search(r"""(^|\s)(""|'')(?=\s|$)""", command)
+    outside = re.sub(r'"[^"]+"', "x", command)  # '' inside double quotes is part of a value, as in WHERE a = ''
+    if (re.search(r"""(^|\s)(""|'')(?=\s|$)""", outside)
             or any(re.search(r"\s", quoted) for quoted in re.findall(r"'([^']*)'", command))):
         sys.exit(f"rocket: the server cannot take this, because it holds an empty argument or a space inside single quotes: {command}\n"
                  "Use double quotes around the space, or run this one over SSH.")
 
 def _wp_quote(arg):
-    _refuse_lost_text(arg or '""')
+    _refuse_lost_text(arg if arg and ('"' in arg or not re.search(r"\s", arg)) else f'"{arg}"')  # as it will be sent
     if '"' in arg:
         if re.fullmatch(r'[^\s"]*"[^"]*"', arg):  # "..." or --key="...", quoted by hand
             return arg
