@@ -26,6 +26,7 @@ DESTRUCTIVE_PATHS = {
     ("put", "/v1/sites/{id}/maindomain"),
     ("patch", "/v1/sites/users/{user_id}"),
     ("post", "/v1/sites/{id}/lock"),
+    ("post", "/v1/sites/{id}/cli"),  # deprecated, and it spreads the command over several fields
 }
 DESTRUCTIVE_HINTS = ("delete", "cancel", "restore", "publish", "reset", "transfer", "deauthorize")
 

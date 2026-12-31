@@ -539,7 +539,7 @@ def cmd_call(args, cfg, endpoints):
         url = url + "?" + urlencode(query)
     if args.dry_run:
         return build_dry_run(meta["method"], url, body)
-    is_wp = meta["path"].endswith(("/wpcli", "/cli"))
+    is_wp = args.op_id == OP_WPCLI
     loses = is_wp and isinstance(body, dict) and _destroys_data(str(body.get("command", "")))
     confirm_destructive({"destructive": True} if loses else meta, args.yes)
     result = call_api(cfg, meta["method"], url, body=body, timeout=args.timeout)
@@ -732,6 +732,8 @@ def _loses_data(words):
     if args[:1] == ["search-replace"]:
         return not any(w == "--dry-run" or w.split("=")[0] == "--export" for w in words)
     if args[:2] == ["db", "query"]:
+        if ";" in " ".join(words).rstrip("; '") or any(re.match(r"--(execute|init-command)", w) for w in words):
+            return True  # a second statement can follow a harmless SELECT
         return " ".join(args[2:]).lstrip("'").split()[:1] not in (["select"], ["show"], ["describe"], ["explain"])
     return args[:2] == ["db", "import"] or bool({"delete", "reset", "drop", "clean", "empty", "uninstall"} & set(args[1:3]))
 

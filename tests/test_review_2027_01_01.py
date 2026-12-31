@@ -74,6 +74,8 @@ class WpCli(Base):
                         ["plugin", "uninstall", "x"], ["db", "import", "x.sql"],
                         ['db "reset"'], ["--skip-plugins", "--user=Jane Doe", "db", "reset"], ["search-replace 'a' 'b --dry-run c'"],
                         ["db", "query", '"DROP TABLE x"'], ["db", "query", "delete from x"],
+                        ["db", "query", "SELECT 1; DROP TABLE x"], ['db query "SELECT 1; DROP TABLE x"'],
+                        ["db", "query", "SELECT 1", "--execute=DROP TABLE x"],
                         # a quoted flag value must not pass for the command, a SELECT or a dry run
                         ["--user=a cache", "db", "reset"], ["db", "--x=a query select", "reset"],
                         ["db", "query", "--x=a select", "DROP TABLE x"], ["search-replace", "a", "b --dry-run c"]):
@@ -81,13 +83,14 @@ class WpCli(Base):
             self.assertIn("--yes", str(code), command)
             self.assertEqual(sent, [], command)
             self.assertEqual(len(self.wp("42", "--yes", "--", *command)[3]), 1, command)
-        cli = ("call", "app.controllers.sites_controller.sites_id_cli_post", "--param", "id=42", "--data", '{"command": "db reset"}')
-        self.assertEqual(self.run_cli(*cli)[3], [])
+        cli = ("call", "app.controllers.wordpress_controller.sites_id_cli_post", "--param", "id=42", "--data", '{"command": "db", "action": "reset"}')
+        self.assertIn("--yes", str(self.run_cli(*cli)[0]))
+        self.assertEqual(len(self.run_cli(*cli, "--yes")[3]), 1)
         raw = ("call", self.rocket.OP_WPCLI, "--param", "id=42", "--data", '{"command": "db reset --yes"}')
         self.assertEqual(self.run_cli(*raw)[3], [])
         self.assertEqual(len(self.run_cli(*raw, "--yes")[3]), 1)
         for command in (["option", "get", "x"], ["search-replace", "a", "b", "--dry-run"], ["transient", "delete", "--all"],
-                        ["cache", "flush"], ["plugin", "list"], ["db", "query", '"SELECT 1"'], ["help", "post", "delete"],
+                        ["cache", "flush"], ["plugin", "list"], ["db", "query", '"SELECT 1;"'], ["help", "post", "delete"],
                         ["rocket", "clean", "--confirm"], ["search-replace", "a", "b", "--export=x.sql"],
                         ["post", "update", "1", "--post_title=How to delete a db query"], ["db query 'show tables'"]):
             self.assertEqual(len(self.wp("42", "--", *command)[3]), 1, command)

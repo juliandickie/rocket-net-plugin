@@ -2879,7 +2879,7 @@
       "summary": "Get unique visitors statistics for given site."
     },
     "app.controllers.wordpress_controller.sites_id_cli_post": {
-      "destructive": false,
+      "destructive": true,
       "has_body": true,
       "method": "POST",
       "path": "/v1/sites/{id}/cli",
