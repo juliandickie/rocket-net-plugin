@@ -18,7 +18,7 @@ CLI reads ~/.config/rocket-net/config.json (username+password recommended, or ap
 
 ## Safety
 
-Destructive actions (delete site, publish staging to production, restore, transfer) require --yes and a scope review. Always read current state before changing it. Never run live actions against production when a staging or test site is available.
+Destructive actions (delete site, publish staging to production, restore, transfer) require --yes and a scope review. The MCP server has no --yes, so a hook makes Claude Code ask the user before each of its tools that changes something. Always read current state before changing it. Never run live actions against production when a staging or test site is available.
 
 ## Common entry points
 
