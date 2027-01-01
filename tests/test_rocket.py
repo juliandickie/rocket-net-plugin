@@ -32,13 +32,13 @@ class TestHttp(unittest.TestCase):
         fake = mock.MagicMock()
         fake.read.return_value = b'{"ok": true}'
         fake.__enter__.return_value = fake
-        with mock.patch("urllib.request.urlopen", return_value=fake):
+        with mock.patch.object(self.rocket, "_open", return_value=fake):
             out = self.rocket.http_request("GET", "https://api.rocket.net/v1/sites", token="t")
         self.assertEqual(out, {"ok": True})
 
     def test_401_raises_autherror(self):
         err = urllib.error.HTTPError("u", 401, "Unauthorized", {}, None)
-        with mock.patch("urllib.request.urlopen", side_effect=err):
+        with mock.patch.object(self.rocket, "_open", side_effect=err):
             with self.assertRaises(self.rocket.AuthError):
                 self.rocket.http_request("GET", "https://api.rocket.net/v1/sites", token="t")
 
@@ -49,7 +49,7 @@ class TestHttp(unittest.TestCase):
             captured["ua"] = req.get_header("User-agent")
             m = mock.MagicMock(); m.read.return_value = b"{}"; m.__enter__.return_value = m
             return m
-        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with mock.patch.object(self.rocket, "_open", side_effect=fake_urlopen):
             self.rocket.http_request("GET", "https://api.rocket.net/v1/sites", token="t")
         self.assertTrue(captured["ua"], "a User-Agent must be set")
         self.assertNotIn("urllib", captured["ua"].lower())
@@ -68,7 +68,9 @@ class TestAuth(unittest.TestCase):
 
     def test_get_token_uses_env_token_first(self):
         with mock.patch.dict(os.environ, {"ROCKET_API_TOKEN": "envtok"}):
-            self.assertEqual(self.rocket.get_token({}, cache_path="/nonexistent"), "envtok")
+            with mock.patch.object(self.rocket.os.path, "exists", return_value=False):
+                cfg = self.rocket.load_config()
+            self.assertEqual(self.rocket.get_token(cfg, cache_path="/nonexistent"), "envtok")
 
     def test_mcp_headers_returns_bearer_from_cached_token(self):
         with mock.patch.object(self.rocket, "get_token", return_value="eyJ.cached.tok") as gt, \

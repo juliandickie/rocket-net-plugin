@@ -8,6 +8,8 @@ Found while diagnosing a WP Rocket outage on a client production site. All are a
 
 Working form: put global flags AFTER the command string, `rocket.py wpcli <site_id> -- "plugin get wp-rocket --field=version" --json`. DEVELOPMENT.md documents "global flags go AFTER the subcommand" but wpcli's `--` separator makes this uniquely easy to get wrong. Candidate fix: strip a leading `--` element from wp_args in the wpcli handler.
 
+Correction, 2027-01-01: the advice above is now the wrong way round. Rocket's own flags go BEFORE the `--`, and everything after it goes to WP-CLI on the live site. `wpcli <site_id> --json -- plugin get wp-rocket --field=version` works, and `--dry-run` after the `--` is WP-CLI's, not Rocket's.
+
 ## 2. Rocket.net API bans shell metacharacters in wpcli commands
 
 The API rejects any command containing backtick, `&`, `|`, `;`, newline, `$`, or `$(` with a 400 ("You can run wp cli via SSH if you need these characters"). This makes `wp eval` unusable for any multi-statement PHP (statements need `;`), including the base64 `eval(base64_decode(...));` workaround. Reading arbitrary remote files therefore is not possible via wpcli; use SFTP credentials (`credentials` subcommand) or fetch vendor source from GitHub instead.

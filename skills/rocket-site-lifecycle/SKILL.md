@@ -46,11 +46,11 @@ Clone is safe (non-destructive) and does not require --yes. It returns an async 
 
 ## Lock and unlock a site
 
-Locking prevents changes. Useful before a deploy or handover.
+Locking prevents changes, and that includes new orders and new posts. Useful before a deploy or handover. Both commands need `--yes`, so confirm with the user first.
 
 ```
-"${CLAUDE_PLUGIN_ROOT}/bin/rocket" call app.controllers.sites_controller.sites_id_lock_post --param id=<site_id>
-"${CLAUDE_PLUGIN_ROOT}/bin/rocket" call app.controllers.sites_controller.sites_id_lock_delete --param id=<site_id>
+"${CLAUDE_PLUGIN_ROOT}/bin/rocket" call app.controllers.sites_controller.sites_id_lock_post --param id=<site_id> --yes
+"${CLAUDE_PLUGIN_ROOT}/bin/rocket" call app.controllers.sites_controller.sites_id_lock_delete --param id=<site_id> --yes
 ```
 
 ## Transfer a site

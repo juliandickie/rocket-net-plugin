@@ -2,7 +2,7 @@
 
 From moving a production WordPress site onto Rocket.net, additive to `2026-09-23-htaccess-redirect-host-notes.md`.
 
-- Go Live through the API is `sites_id_maindomain_put` with `{"active_wordpress_domain": "live_domain"}` only. Sending `domain` as well returns 400 "You can only choose 'domain' or 'active_wordpress_domain'".
+- Go Live through the API is `sites_id_maindomain_put` with `{"active_wordpress_domain": "live_domain"}` only. Sending `domain` as well returns 400 "You can only choose 'domain' or 'active_wordpress_domain'". Since 2027-01-01 the CLI asks for `--yes` on this call.
 - On a 14 GB site it returned 500 "Failed to Update Domain in WordPress" after writing `home` and `siteurl` but before replacing the CDN host in postmeta, options and other tables. `maindomain get` then reported `active_wordpress_domain: live_domain` although WordPress still served the CDN URL.
 - Object Cache Pro (Rocket.net support installs it when asked to enable Redis, replacing Redis Object Cache) kept serving the old `home` and `siteurl` until `wp cache flush`. `wp option update home` reported "Could not update option" because the database already held the new value. `WP_REDIS_PATH` and `WP_REDIS_SCHEME` are not defined in wp-config with Object Cache Pro.
 - The migration had rewritten every `wp_posts.guid` to the CDN host, so the RSS feed published CDN-host GUIDs until they were replaced.

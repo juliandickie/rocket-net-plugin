@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """rocket - CLI for Rocket.net hosting management. Python 3 stdlib only."""
-import os, json, time, sys, base64, argparse, urllib.request, urllib.error
+import os, json, re, time, sys, base64, shlex, argparse, http.client, urllib.request, urllib.error
+from urllib.parse import quote
 
 # --- Constants ---
 
@@ -13,16 +14,20 @@ USER_AGENT = os.environ.get("ROCKET_USER_AGENT", "rocket-net-cli/0.1.2")
 
 # --- Config ---
 
-def load_config(path=DEFAULT_CONFIG):
+def load_config(path=None):
     cfg = {}
-    if os.path.exists(path):
+    named = path is not None
+    path = path if named else DEFAULT_CONFIG
+    if os.path.exists(path) and not os.path.isdir(path):
         with open(path) as f:
             cfg = json.load(f)
-    cfg["base_url"] = os.environ.get("ROCKET_BASE_URL", cfg.get("base_url", DEFAULT_BASE))
-    if os.environ.get("ROCKETNET_USERNAME"):
-        cfg["username"] = os.environ["ROCKETNET_USERNAME"]
-    if os.environ.get("ROCKETNET_PASSWORD"):
-        cfg["password"] = os.environ["ROCKETNET_PASSWORD"]
+    elif named:
+        sys.exit(f"rocket: there is no config file at {path}")
+    cfg["base_url"] = (os.environ.get("ROCKET_BASE_URL") or cfg.get("base_url") or DEFAULT_BASE).rstrip("/")
+    if not named:  # --config names an account, so the environment must not put another in its place
+        for key, name in (("username", "ROCKETNET_USERNAME"), ("password", "ROCKETNET_PASSWORD"), ("api_token", "ROCKET_API_TOKEN")):
+            if os.environ.get(name):
+                cfg[key] = os.environ[name]
     return cfg
 
 # --- Errors ---
@@ -34,31 +39,43 @@ class APIError(RocketError):
 
 # --- HTTP helper ---
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib resends a redirected POST as a GET, which can read as success for something
+    never sent, and it takes the token along to another host."""
+    def redirect_request(self, *args): return None
+
+_open = urllib.request.build_opener(_NoRedirect).open
+
 def http_request(method, url, token=None, body=None, timeout=30):
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
-    if token: headers["Authorization"] = f"Bearer {token}"
+    if token:
+        if not url.startswith("https://"):
+            raise RocketError(f"refusing to send the token to an address that is not HTTPS: {url}")
+        headers["Authorization"] = f"Bearer {token}"
     data = None
     if body is not None:
         data = json.dumps(body).encode(); headers["Content-Type"] = "application/json"
+    # No token means the sign-in itself, which changes nothing.
+    unsure = "" if method == "GET" or not token else ". This may or may not have happened, so check before you run it again"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout=timeout) as resp:
             raw = resp.read()
             if not raw:
                 return {}
             try:
                 return json.loads(raw)
             except json.JSONDecodeError:
-                raise RocketError(f"non-JSON response from {url}: {raw[:200].decode(errors='replace')}")
+                raise RocketError(f"non-JSON response from {url}: {raw[:200].decode(errors='replace')}{unsure}")
     except urllib.error.HTTPError as e:
         msg = ""
         try: msg = e.read().decode()
         except Exception: pass
         if e.code == 401:
             raise AuthError(msg or "Unauthorized")
-        raise APIError(e.code, msg or e.reason)
-    except urllib.error.URLError as e:
-        raise RocketError(f"network error: {e}")
+        raise APIError(e.code, (msg or e.reason) + (unsure if e.code >= 500 else ""))
+    except (OSError, http.client.HTTPException) as e:  # URLError, a timeout, or an answer cut off half way
+        raise RocketError(f"network error: {e}{unsure}")
 
 # --- Auth and token cache ---
 
@@ -82,29 +99,30 @@ def login(cfg):
         raise AuthError("login response missing token")
     return data["token"]
 
-def _write_cache(path, token):
+def _write_cache(path, token, owner):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump({"token": token, "exp": jwt_exp(token)}, f)
-    os.chmod(tmp, 0o600)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump({"token": token, "exp": jwt_exp(token), "owner": owner}, f)
     os.replace(tmp, path)
 
-def get_token(cfg, cache_path=TOKEN_CACHE, force=False):
-    if os.environ.get("ROCKET_API_TOKEN"):
-        return os.environ["ROCKET_API_TOKEN"]
+def get_token(cfg, cache_path=None, force=False):
+    cache_path = cache_path or TOKEN_CACHE  # read at call time, so a test cannot reach the real file
+    if cfg.get("api_token"):
+        return cfg["api_token"]
+    # The cache is one file for every config, so it says whose token it holds. Without
+    # that, --config other.json would act on the account that signed in last.
+    owner = f"{cfg.get('username')} {cfg.get('base_url')}"
     if not force and os.path.exists(cache_path):
         try:
             with open(cache_path) as fh:
                 c = json.load(fh)
-            if c.get("exp", 0) > time.time() + 60:
+            if c.get("owner") == owner and c.get("exp", 0) > time.time() + 60:
                 return c["token"]
         except Exception:
             pass
-    if cfg.get("api_token"):
-        return cfg["api_token"]
     token = login(cfg)
-    _write_cache(cache_path, token)
+    _write_cache(cache_path, token, owner)
     return token
 
 # --- Endpoint map (Task 2.1) ---
@@ -123,18 +141,26 @@ def resolve_op(endpoints, op_id, path_args):
     for p in meta["path_params"]:
         if p not in path_args:
             raise RocketError(f"missing path param: {p}")
-        path = path.replace("{" + p + "}", str(path_args[p]))
+        value = str(path_args[p])
+        # An unset shell variable gives "", and ".." climbs, so each would reach another address.
+        if value in ("", ".", "..") or re.search(r"\s", value):
+            raise RocketError(f"empty or invalid {p}")
+        path = path.replace("{" + p + "}", quote(value, safe=""))
     return endpoints["base_url"].rstrip("/") + path, meta
 
 # --- Auto-retry on 401 (Task 2.2) ---
 
-def call_api(cfg, method, url, body=None, cache_path=TOKEN_CACHE, timeout=30):
+def call_api(cfg, method, url, body=None, cache_path=None, timeout=30):
     token = get_token(cfg, cache_path=cache_path)
     try:
-        return http_request(method, url, token=token, body=body, timeout=timeout)
+        answer = http_request(method, url, token=token, body=body, timeout=timeout)
     except AuthError:
         token = get_token(cfg, cache_path=cache_path, force=True)  # re-login
-        return http_request(method, url, token=token, body=body, timeout=timeout)
+        answer = http_request(method, url, token=token, body=body, timeout=timeout)
+    if isinstance(answer, dict) and answer.get("success") is False:
+        why = answer.get("errors") or answer.get("messages") or answer
+        raise RocketError(f"Rocket.net answered that this failed: {json.dumps(why)}")
+    return answer
 
 # --- Task polling with backoff (Task 2.3) ---
 
@@ -213,23 +239,48 @@ def _run_op(op_id, path_args, args, cfg, endpoints, body=None, query=None):
         # return the new resource id instead, which is not a task and must not be polled.
         tid = payload.get("task_id") if isinstance(payload, dict) else None
         if site_id and tid:
-            result = wait_for_task(cfg, site_id, tid)
+            result = _wait(cfg, site_id, tid)
+        else:
+            _no_task()
     return result
+
+def _wait(cfg, site_id, tid):
+    try:
+        return wait_for_task(cfg, site_id, tid)
+    except RocketError as e:
+        raise RocketError(f"{e}. The change itself has started (task {tid}), so check it before you run this again")
+
+def _no_task():
+    print("rocket: did not wait, because the answer named no task. Check the result yourself.", file=sys.stderr)
 
 # --- Argparse and generic call command (Task 2.4) ---
 
-def build_parser():
+def _global_flags():
     # Global flags go AFTER the subcommand (e.g. `rocket sites list --json`,
     # `rocket site delete 99 --yes`). They live on a parent parser attached to each
     # subcommand. Placing them before the subcommand is not supported and errors loudly.
     flagp = argparse.ArgumentParser(add_help=False)
-    flagp.add_argument("--config", default=DEFAULT_CONFIG)
+    flagp.add_argument("--config")
     flagp.add_argument("--json", action="store_true", help="raw JSON output")
     flagp.add_argument("--yes", action="store_true", help="confirm destructive ops")
     flagp.add_argument("--dry-run", action="store_true")
     flagp.add_argument("--wait", action="store_true", help="poll resulting task to completion")
     flagp.add_argument("--timeout", type=int, default=30)
+    return flagp
 
+def parse_args(argv):
+    """argparse hands wpcli every word after the site id, so `wpcli 42 --dry-run -- ...` would
+    send --dry-run to the live site as part of the command. Read what stands before the --
+    as rocket's own flags."""
+    if argv[:1] == ["wpcli"] and "--" in argv:
+        i = argv.index("--")
+        head = argparse.ArgumentParser(prog="rocket wpcli", parents=[_global_flags()])
+        head.add_argument("site_id")
+        return head.parse_args(argv[1:i], argparse.Namespace(func=cmd_wpcli, wp_args=argv[i + 1:]))
+    return build_parser().parse_args(argv)
+
+def build_parser():
+    flagp = _global_flags()
     p = argparse.ArgumentParser(prog="rocket", description="Rocket.net hosting CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -455,16 +506,30 @@ def build_parser():
 def _parse_params(pairs):
     out = {}
     for kv in pairs:
-        k, _, v = kv.partition("=")
+        k, eq, v = kv.partition("=")
+        if not eq:
+            sys.exit(f"rocket: --param takes name=value, not {kv}")
         out[k] = v
     return out
 
 def _load_data(data):
-    if not data: return None
-    if data.startswith("@"):
-        with open(data[1:]) as fh:
-            return json.load(fh)
-    return json.loads(data)
+    if data is None: return None
+    if not data.strip():  # an unset shell variable would send the change with no body
+        sys.exit("rocket: --data is empty")
+    try:
+        body = json.loads(_read_file(data[1:]) if data.startswith("@") else data)
+    except ValueError as ex:
+        sys.exit(f"rocket: --data is not valid JSON: {ex}")
+    if body is None:  # jq prints null for a missing value, and that too would send no body
+        sys.exit("rocket: --data is null")
+    return body
+
+def _data_alone(args, *flags):
+    """The body from --data. A flag given beside it would be dropped without a word."""
+    given = ["--" + f.replace("_", "-") for f in flags if getattr(args, f) not in (None, False)]
+    if given:
+        sys.exit(f"rocket: use --data or {', '.join(given)}, not both")
+    return _load_data(args.data)
 
 def _read_file(path):
     try:
@@ -477,19 +542,33 @@ def cmd_call(args, cfg, endpoints):
     params = _parse_params(args.param)
     url, meta = resolve_op(endpoints, args.op_id, params)
     body = _load_data(args.data)
-    query = {k: v for k, v in params.items() if k in meta.get("query_params", [])}
+    known = set(meta["path_params"]) | set(meta.get("query_params", []))
+    unknown = [k for k in params if k not in known]
+    if unknown:
+        # Left out, a misspelled staging=true would act on production.
+        sys.exit(f"rocket: {args.op_id} has no param {', '.join(unknown)}. It takes: {', '.join(sorted(known)) or 'none'}")
+    query = {k: v for k, v in params.items() if k not in meta["path_params"]}
     if query:
         from urllib.parse import urlencode
         url = url + "?" + urlencode(query)
+    is_wp = args.op_id == OP_WPCLI
+    command = (body.get("command") if isinstance(body, dict) else None) if is_wp else ""
+    if not isinstance(command, str):
+        sys.exit("""rocket: this needs the command as one text, for example --data '{"command": "option get blogname"}'""")
+    _refuse_lost_text(command)
     if args.dry_run:
         return build_dry_run(meta["method"], url, body)
-    confirm_destructive(meta, args.yes)
+    loses = _destroys_data(command)
+    confirm_destructive({"destructive": True} if loses else meta, args.yes)
     result = call_api(cfg, meta["method"], url, body=body, timeout=args.timeout)
+    args.failed = is_wp and _wp_failed(result)
     if args.wait and meta.get("returns_task") and "id" in params:
         payload = _result(result)
         tid = payload.get("task_id") if isinstance(payload, dict) else None
         if tid:
-            result = wait_for_task(cfg, params["id"], tid)
+            result = _wait(cfg, params["id"], tid)
+        else:
+            _no_task()
     return result
 
 # --- Subcommand implementations (Phase 3) ---
@@ -571,8 +650,9 @@ def cmd_sites_get(args, cfg, endpoints):
     return _run_op(OP_SITES_GET, {"id": args.site_id}, args, cfg, endpoints)
 
 def cmd_site_create(args, cfg, endpoints):
-    if getattr(args, "data", None):
-        body = _load_data(args.data)
+    if args.data is not None:
+        body = _data_alone(args, "name", "location", "restricted_location", "admin_username", "admin_email",
+                           "admin_password", "template_id", "install_plugins", "multisite")
     else:
         if not args.name:
             sys.exit("rocket: site create requires --name (or --data). The API also needs "
@@ -591,8 +671,8 @@ def cmd_site_create(args, cfg, endpoints):
 
 def cmd_site_clone(args, cfg, endpoints):
     # Clone is additive (creates a new site) and reversible, so it is not guarded.
-    if getattr(args, "data", None):
-        body = _load_data(args.data)
+    if args.data is not None:
+        body = _data_alone(args, "label", "location")
     else:
         body = {}
         if args.label:
@@ -616,9 +696,77 @@ def cmd_wpcli(args, cfg, endpoints):
     wp_args = args.wp_args
     if wp_args and wp_args[0] == "--":
         wp_args = wp_args[1:]
-    command = " ".join(wp_args)
-    body = {"command": command}
-    return _run_op(OP_WPCLI, {"id": args.site_id}, args, cfg, endpoints, body=body)
+    flag = wp_args[0].split("=")[0] if wp_args else ""
+    if len(flag) > 2 and any(f.startswith(flag) for f in ("--config", "--json", "--yes", "--dry-run", "--wait", "--timeout")):
+        sys.exit(f"rocket: for rocket's own {flag}, put it before the --, for example: rocket wpcli {args.site_id} --json -- option get blogname\n"
+                 f"For WP-CLI's {flag}, put it after the WP-CLI command.")
+    # The server splits the command on spaces and respects double quotes only, so an
+    # argument that holds spaces needs them back. A first word with spaces is a whole
+    # command in one string, and goes as it is.
+    whole = wp_args[:1] if wp_args and not wp_args[0].startswith("-") else []
+    _refuse_lost_text(*whole)
+    command = " ".join(whole + [_wp_quote(a) for a in wp_args[len(whole):]])
+    if not command.strip():
+        sys.exit("rocket: no WP-CLI command was given")
+    if _destroys_data(command) and not args.dry_run:
+        confirm_destructive({"destructive": True}, args.yes)
+    result = _run_op(OP_WPCLI, {"id": args.site_id}, args, cfg, endpoints, body={"command": command})
+    args.failed = _wp_failed(result)
+    return result
+
+def _wp_failed(result):
+    # The API reports success even when WP-CLI failed. Its own output says "Error: ...".
+    response = (_result(result) or {}).get("response") if isinstance(_result(result), dict) else None
+    try:
+        response = json.loads(response)["data"]
+    except (TypeError, ValueError, KeyError):
+        pass
+    return bool(re.search(r"^(Error|(PHP )?(Fatal|Parse) error): |^ERROR \d+ \(|There has been a critical error on this website", str(response or ""), re.M))
+
+def _refuse_lost_text(command=""):
+    # The server drops an empty argument, and splits a space inside single quotes.
+    outside = re.sub(r'"([^"]*)"', lambda m: "x" if m[1] else '""', command)  # '' inside double quotes is part of a value, as in WHERE a = ''
+    if (re.search(r"""(^|\s)(""|'')(?=\s|$)""", outside)
+            or any(re.search(r"\s", quoted) for quoted in re.findall(r"'([^']*)'", command))):
+        sys.exit(f"rocket: the server cannot take this, because it holds an empty argument or a space inside single quotes: {command}\n"
+                 "Use double quotes around the space, or run this one over SSH.")
+
+def _wp_quote(arg):
+    _refuse_lost_text(arg if arg and ('"' in arg or not re.search(r"\s", arg)) else f'"{arg}"')  # as it will be sent
+    if '"' in arg:
+        if re.fullmatch(r'[^\s"]*"[^"]*"', arg):  # "..." or --key="...", quoted by hand
+            return arg
+        # Even without a space, one stray quote would pair with the next argument's.
+        sys.exit(f"rocket: this argument has a double quote inside it, and the server would split it: {arg}\n"
+                 "Leave the double quote out, or run it over SSH.")
+    return f'"{arg}"' if re.search(r"\s", arg) else arg
+
+def _destroys_data(command):
+    """WP-CLI commands that lose data for good. Not a full list of writes: see /rocket-wp."""
+    # The server is known to honour double quotes and to split some single-quoted text, so
+    # read the command both ways. It passes without --yes only when both readings are harmless.
+    readings = [[re.sub(r"[\"']", "", t) for t in re.findall(r'(?:[^\s"]|"[^"]*"?)+', command)]]
+    try:
+        readings.append(shlex.split(command))
+    except ValueError:
+        pass
+    return any(_loses_data(words) for words in readings)
+
+def _loses_data(words):
+    args = [w.lower() for w in words if not w.startswith("-")]
+    if args[:1] == ["wp"]:
+        args = args[1:]
+    if args[:1] in (["transient"], ["cache"], ["help"], ["rocket"]):
+        return False
+    if args[:1] == ["search-replace"]:
+        return not any(w == "--dry-run" or w.split("=")[0] == "--export" for w in words)
+    if args[:2] == ["db", "query"]:
+        # A second statement can follow a harmless SELECT. The mysql client also has commands of its own, which start
+        # with a backslash or are a word, mostly at the start of a line: end the statement, change the ;, run a file or a program.
+        if re.search(r";|\\|delimiter\s|^\s*(source|system)\b", " ".join(words).rstrip("; '"), re.I | re.M) or any(re.match(r"--(execute|init-command)", w) for w in words):
+            return True
+        return " ".join(args[2:]).lstrip("( ").split()[:1] not in (["select"], ["show"], ["desc"], ["describe"], ["explain"])
+    return args[:2] == ["db", "import"] or bool({"delete", "reset", "drop", "clean", "empty", "uninstall"} & set(args[1:3]))
 
 def cmd_backup_list(args, cfg, endpoints):
     return _run_op(OP_BACKUP_LIST, {"id": args.site_id}, args, cfg, endpoints)
@@ -661,7 +809,7 @@ def cmd_mcp_headers(args, cfg, endpoints):
     CLI's cache and login so the MCP and CLI share one credential file. Refresh
     early (under 24h left) so a long session never straddles the 7-day expiry."""
     token = get_token(cfg)
-    if not os.environ.get("ROCKET_API_TOKEN") and jwt_exp(token) < time.time() + 24 * 3600:
+    if not cfg.get("api_token") and jwt_exp(token) < time.time() + 24 * 3600:
         token = get_token(cfg, force=True)
     return {"Authorization": f"Bearer {token}"}
 
@@ -740,8 +888,8 @@ def cmd_ssl_delete(a, c, e): return _run_op(OP_SSL_DELETE, {"id": a.site_id, "ce
 def cmd_settings_get(a, c, e): return _run_op(OP_SETTINGS_GET, {"id": a.site_id}, a, c, e)
 def cmd_settings_schema(a, c, e): return _run_op(OP_SETTINGS_SCHEMA, {"id": a.site_id}, a, c, e)
 def cmd_settings_update(a, c, e):
-    if getattr(a, "data", None):
-        body = _load_data(a.data)
+    if a.data is not None:
+        body = _data_alone(a, "php_version")
     else:
         body = {}
         if a.php_version:
@@ -773,14 +921,17 @@ def cmd_report_requests(a, c, e): return _run_op(OP_REPORT_REQUESTS, {"id": a.si
 
 
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    args = parse_args(sys.argv[1:] if argv is None else list(argv))
     cfg = load_config(args.config)
     endpoints = load_endpoints()
+    endpoints["base_url"] = cfg["base_url"]  # sign-in and calls must reach the same place
     try:
         out = args.func(args, cfg, endpoints)
     except RocketError as e:
         sys.exit(f"rocket: {e}")
     print(json.dumps(out, indent=2) if not args.json else json.dumps(out))
+    if getattr(args, "failed", False):
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
